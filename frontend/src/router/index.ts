@@ -1,4 +1,5 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
+import UsersView from '../views/UsersView.vue';
 import LoginView from '../views/LoginView.vue'
 import DashboardView from '../views/DashboardView.vue'
 import ForbiddenView from '../views/ForbiddenView.vue'
@@ -53,7 +54,13 @@ export const routes: RouteRecordRaw[] = [
     path: '/forbidden',
     redirect: '/sin-permiso',
   },
-  {
+    {
+    path: '/admin/usuarios',
+    name: 'admin-users',
+    component: UsersView,
+    meta: { requiresAuth: true, requiresRole: 'admin' }
+  },
+{
     path: '/:pathMatch(.*)*',
     name: 'not-found',
     component: NotFoundView,

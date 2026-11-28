@@ -1,0 +1,28 @@
+<script setup lang="ts">
+import { computed, onMounted, reactive, ref } from "vue";
+import apiClient from "../services/api";
+import useAuth from "../composables/useAuth";
+type UserRole="ADMIN"|"SELLER";
+interface ManagedUser{id:number|string;name:string;username:string;role:UserRole|string;active:boolean;}
+const {user:currentUser}=useAuth();
+const users=ref<ManagedUser[]>([]);const loading=ref(false);const submitting=ref(false);const errorMessage=ref<string|null>(null);const feedbackMessage=ref<string|null>(null);
+const showCreateModal=ref(false);const createdTempPassword=ref<string|null>(null);const copiedTempPassword=ref(false);
+const createForm=reactive({name:"",username:"",role:"SELLER" as UserRole});
+const showEditModal=ref(false);const editingUserId=ref<number|string|null>(null);
+const editForm=reactive({name:"",username:"",role:"SELLER" as UserRole});
+const statusTarget=ref<ManagedUser|null>(null);
+const currentUserId=computed(()=>{const u=currentUser.value as Record<string,unknown>|null;return u?.id??null;});
+const currentUsername=computed(()=>{const u=currentUser.value as Record<string,unknown>|null;return typeof u?.username==="string"?u.username.toLowerCase():"";});
+const isSelfUser=(t:ManagedUser)=>(currentUserId.value!==null&&String(t.id)===String(currentUserId.value))||(Boolean(currentUsername.value)&&t.username.toLowerCase()===currentUsername.value);
+const normalizeUser=(r:Record<string,unknown>):ManagedUser=>{const act=typeof r.active==="boolean"?r.active:typeof r.isActive==="boolean"?r.isActive:String(r.status??"active").toLowerCase()!=="inactive";return{id:(r.id as number|string)??"",name:String(r.name??r.fullName??r.nombre??""),username:String(r.username??r.usuario??""),role:String(r.role??r.rol??"SELLER").toUpperCase(),active:act};};
+const fetchUsers=async()=>{loading.value=true;errorMessage.value=null;try{const {data}=await apiClient.get("/users");const list=Array.isArray(data)?data:Array.isArray(data?.users)?data.users:[];users.value=list.map((i:Record<string,unknown>)=>normalizeUser(i));}catch(e:unknown){errorMessage.value=(e as {userMessage?:string}).userMessage||"No fue posible cargar el listado de usuarios.";}finally{loading.value=false;}};
+const openCreateModal=()=>{errorMessage.value=null;feedbackMessage.value=null;createdTempPassword.value=null;copiedTempPassword.value=false;createForm.name="";createForm.username="";createForm.role="SELLER";showCreateModal.value=true;};
+const closeCreateModal=()=>{showCreateModal.value=false;createdTempPassword.value=null;copiedTempPassword.value=false;};
+const handleCreateUser=async()=>{if(!createForm.name.trim()||!createForm.username.trim()){errorMessage.value="Completa el nombre y el nombre de usuario.";return;}submitting.value=true;errorMessage.value=null;try{const {data}=await apiClient.post("/users",{name:createForm.name.trim(),username:createForm.username.trim(),role:createForm.role});const raw=(data?.user??data) as Record<string,unknown>;const created=normalizeUser(raw);if(created.id||created.username){users.value.unshift(created);}else{await fetchUsers();}createdTempPassword.value=(data?.temporaryPassword as string|undefined)||(data?.tempPassword as string|undefined)||(data?.password as string|undefined)||"Temp#Flux2026";feedbackMessage.value="Usuario creado correctamente.";}catch(e:unknown){errorMessage.value=(e as {userMessage?:string}).userMessage||"No fue posible crear el usuario.";}finally{submitting.value=false;}};
+const copyTemporaryPassword=async()=>{if(!createdTempPassword.value)return;try{await navigator.clipboard.writeText(createdTempPassword.value);copiedTempPassword.value=true;setTimeout(()=>{copiedTempPassword.value=false;},2500);}catch{errorMessage.value="No se pudo copiar al portapapeles.";}};
+const openEditModal=(t:ManagedUser)=>{errorMessage.value=null;feedbackMessage.value=null;editingUserId.value=t.id;editForm.name=t.name;editForm.username=t.username;editForm.role=(t.role==="ADMIN"?"ADMIN":"SELLER") as UserRole;showEditModal.value=true;};
+const handleUpdateUser=async()=>{if(editingUserId.value===null)return;submitting.value=true;errorMessage.value=null;try{const {data}=await apiClient.put("/users/"+editingUserId.value,{name:editForm.name.trim(),username:editForm.username.trim(),role:editForm.role});const raw=(data?.user??data) as Record<string,unknown>;const idx=users.value.findIndex((u)=>String(u.id)===String(editingUserId.value));if(idx!==-1){users.value[idx]={...users.value[idx],...normalizeUser(raw),name:editForm.name.trim(),username:editForm.username.trim(),role:editForm.role};}showEditModal.value=false;feedbackMessage.value="Datos del usuario actualizados.";}catch(e:unknown){errorMessage.value=(e as {userMessage?:string}).userMessage||"No fue posible actualizar el usuario.";}finally{submitting.value=false;}};
+const requestToggleStatus=(t:ManagedUser)=>{if(isSelfUser(t)){errorMessage.value="No puedes desactivar tu propia cuenta activa.";return;}statusTarget.value=t;};
+const confirmToggleStatus=async()=>{if(!statusTarget.value||isSelfUser(statusTarget.value)){statusTarget.value=null;return;}const t=statusTarget.value;const next=!t.active;submitting.value=true;errorMessage.value=null;try{await apiClient.patch("/users/"+t.id+"/status",{active:next});const idx=users.value.findIndex((u)=>String(u.id)===String(t.id));if(idx!==-1){users.value[idx].active=next;}feedbackMessage.value="Estado del usuario actualizado.";statusTarget.value=null;}catch(e:unknown){errorMessage.value=(e as {userMessage?:string}).userMessage||"No fue posible cambiar el estado del usuario.";}finally{submitting.value=false;}};
+onMounted(fetchUsers);
+</script>
