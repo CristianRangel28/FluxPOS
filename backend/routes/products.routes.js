@@ -1,15 +1,16 @@
 const express = require('express');
 const { crear, listar, editar } = require('../controllers/products.controller');
-const { authenticate } = require('../middlewares/auth.middleware');
+const { authenticate, requireRole } = require('../middlewares/auth.middleware');
 
 const router = express.Router();
 
-// POST   /api/products          → Crear producto + stock inicial
-// GET    /api/products          → Listar con filtros (q, category_id)
-// PATCH  /api/products/:id      → Editar nombre, categoría y precios
+// POST /api/products → Crear producto + stock inicial (solo admin)
+router.post('/', authenticate, requireRole('admin'), crear);
 
-router.post('/', authenticate, crear);
+// GET /api/products → Listar con filtros (usuario autenticado)
 router.get('/', authenticate, listar);
-router.patch('/:id', authenticate, editar);
+
+// PATCH /api/products/:id → Editar nombre, categoría y precios (solo admin)
+router.patch('/:id', authenticate, requireRole('admin'), editar);
 
 module.exports = router;
