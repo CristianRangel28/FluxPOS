@@ -6,6 +6,7 @@ import ProductsListView from '../views/ProductsListView.vue'
 import ForbiddenView from '../views/ForbiddenView.vue'
 import NotFoundView from '../views/NotFoundView.vue'
 import { setupAuthInterceptors, useAuth, type UserRole } from '../composables/useAuth'
+import UsersView from '../views/UsersView.vue'
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -66,6 +67,12 @@ export const routes: RouteRecordRaw[] = [
   {
     path: '/forbidden',
     redirect: '/sin-permiso',
+  },
+  {
+    path: '/admin/usuarios',
+    name: 'admin-users',
+    component: UsersView,
+    meta: { title: 'Gestión de Usuarios | FluxPOS', requiresAuth: true, roles: ['admin'] },
   },
   {
     path: '/:pathMatch(.*)*',
