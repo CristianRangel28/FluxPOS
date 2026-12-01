@@ -1,31 +1,36 @@
-require('dotenv').config();
 const express = require('express');
-const cors = require('cors');
-const apiRoutes = require('./routes');
-const authRoutes = require('./routes/auth.routes');
-
+const cors = require('cors');  // ✅ Línea que faltaba
 const app = express();
+
 const PORT = process.env.PORT || 3000;
 
-const corsOptions = {
+const corsOptions = { 
   origin: ['http://localhost:5173', 'http://127.0.0.1:5173'],
-  methods: ['GET', 'POST', 'PUT', 'DELETE'],
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
   allowedHeaders: ['Content-Type', 'Authorization']
 };
+s
 app.use(cors(corsOptions));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
+
+const apiRoutes = require('./routes');
+app.use('/api', apiRoutes);
 
 app.get('/', (req, res) => {
   res.json({
     mensaje: '¡Bienvenido a FluxPOS API!',
     version: '1.0.0',
-    rutas_disponibles: ['/api/health', '/api/auth/login', '/api/auth/me', '/api/auth/change-password']
+    rutas_disponibles: [
+      '/api/health',
+      '/api/usuarios',
+      '/api/productos',
+      '/api/ventas',
+      '/api/inventario',
+      '/api/reportes'
+    ]
   });
 });
-
-app.use('/api', apiRoutes);
-app.use('/api/auth', authRoutes);
 
 app.use((req, res) => {
   res.status(404).json({
