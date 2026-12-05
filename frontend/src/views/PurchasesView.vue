@@ -74,7 +74,7 @@ function extractList(payload: unknown): Record<string, unknown>[] {
   }
   if (payload && typeof payload === 'object') {
     const obj = payload as Record<string, unknown>
-    for (const key of ['data', 'items', 'purchases', 'suppliers', 'products', 'rows']) {
+    for (const key of ['data', 'items', 'purchases', 'compras', 'suppliers', 'products', 'productos', 'rows']) {
       if (Array.isArray(obj[key])) {
         return (obj[key] as unknown[]).filter(
           (x): x is Record<string, unknown> => Boolean(x && typeof x === 'object')
@@ -87,7 +87,7 @@ function extractList(payload: unknown): Record<string, unknown>[] {
 
 function normalizePurchase(row: Record<string, unknown>, index: number): PurchaseRow {
   const id = (row.id ?? row.purchase_id ?? index + 1) as string | number
-  const rawNumber = row.number ?? row.code ?? row.folio ?? id
+  const rawNumber = row.purchase_number ?? row.number ?? row.code ?? row.folio ?? id
   const numberStr = String(rawNumber).startsWith('#') ? String(rawNumber) : `#${String(rawNumber).padStart(4, '0')}`
   const supplierObj =
     row.supplier && typeof row.supplier === 'object'
@@ -106,7 +106,7 @@ function normalizePurchase(row: Record<string, unknown>, index: number): Purchas
   return {
     id,
     number: numberStr,
-    dateLabel: formatDate(row.createdAt ?? row.created_at ?? row.date ?? row.fecha),
+    dateLabel: formatDate(row.purchase_date ?? row.createdAt ?? row.created_at ?? row.date ?? row.fecha),
     supplierName,
     total: Number.isFinite(totalNum) ? totalNum : 0,
     itemsCount: rawItems.length > 0 ? rawItems.length : undefined,
@@ -122,7 +122,7 @@ function normalizeSupplier(row: Record<string, unknown>, index: number): Supplie
 function normalizeProduct(row: Record<string, unknown>, index: number): ProductOption {
   const id = (row.id ?? row.product_id ?? index + 1) as string | number
   const name = String(row.name ?? row.nombre ?? row.title ?? `Producto ${index + 1}`)
-  const costVal = Number(row.cost ?? row.unitCost ?? row.unit_cost ?? row.price ?? 0)
+  const costVal = Number(row.cost_price ?? row.cost ?? row.unitCost ?? row.unit_cost ?? row.price ?? 0)
   return { id, name, cost: Number.isFinite(costVal) ? costVal : 0 }
 }
 
@@ -273,16 +273,18 @@ async function handleCreatePurchase(event: Event) {
   const supplier = suppliers.value.find((s) => String(s.id) === selectedSupplierId.value)
   const payloadItems = draftItems.value.map((item) => {
     const matched = products.value.find((p) => String(p.id) === item.productId)
+    const parsedProductId = item.productId !== '' ? Number(item.productId) : undefined
     return {
-      productId: item.productId || undefined,
+      product_id: parsedProductId !== undefined && Number.isFinite(parsedProductId) ? parsedProductId : undefined,
       productName: matched ? matched.name : item.productName.trim(),
       quantity: Number(item.quantity),
-      unitCost: Number(item.unitCost),
+      unit_cost: Number(item.unitCost),
     }
   })
 
+  const parsedSupplierId = Number(selectedSupplierId.value)
   const payload = {
-    supplierId: selectedSupplierId.value,
+    supplier_id: Number.isFinite(parsedSupplierId) ? parsedSupplierId : selectedSupplierId.value,
     supplierName: supplier?.name ?? 'Proveedor',
     total: totalCompra.value,
     items: payloadItems,
