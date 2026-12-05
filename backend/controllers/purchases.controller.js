@@ -79,7 +79,7 @@ const crear = async (req, res) => {
   const client = await pool.connect();
 
   try {
-    const { supplier_id, items, notes } = req.body;
+    const { supplier_id, items} = req.body;
     const user_id = req.user.id || req.user.sub;
 
     // ---------- Validaciones ----------
@@ -125,10 +125,10 @@ const crear = async (req, res) => {
     const purchaseNumber = 'COMPRA-' + Date.now();
     const compraRes = await client.query(
       `INSERT INTO purchases
-         (supplier_id, user_id, purchase_number, purchase_date, subtotal, total, notes)
-       VALUES ($1, $2, $3, NOW(), $4, $5, $6)
+         (supplier_id, user_id, purchase_number, purchase_date, subtotal, total)
+       VALUES ($1, $2, $3, NOW(), $4, $5)
        RETURNING *`,
-      [supplier_id, user_id, purchaseNumber, total, total, notes || null]
+      [supplier_id, user_id, purchaseNumber, total, total]
     );
     const purchase_id = compraRes.rows[0].id;
 
