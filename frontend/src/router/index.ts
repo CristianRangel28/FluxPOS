@@ -1,9 +1,12 @@
-import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
+﻿import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import LoginView from '../views/LoginView.vue'
 import DashboardView from '../views/DashboardView.vue'
+import CategoriesView from '../views/CategoriesView.vue'
+import ProductsListView from '../views/ProductsListView.vue'
 import ForbiddenView from '../views/ForbiddenView.vue'
 import NotFoundView from '../views/NotFoundView.vue'
 import { setupAuthInterceptors, useAuth, type UserRole } from '../composables/useAuth'
+import UsersView from '../views/UsersView.vue'
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -44,6 +47,18 @@ export const routes: RouteRecordRaw[] = [
     meta: { title: 'Punto de Venta | FluxPOS', requiresAuth: true, roles: ['admin', 'seller'] },
   },
   {
+    path: '/categorias',
+    name: 'categorias',
+    component: CategoriesView,
+    meta: { title: 'Categorías | FluxPOS', requiresAuth: true, roles: ['admin', 'seller'] },
+  },
+  {
+    path: '/productos',
+    name: 'productos',
+    component: ProductsListView,
+    meta: { title: 'Productos | FluxPOS', requiresAuth: true, roles: ['admin', 'seller'] },
+  },
+  {
     path: '/sin-permiso',
     name: 'sin-permiso',
     component: ForbiddenView,
@@ -52,6 +67,12 @@ export const routes: RouteRecordRaw[] = [
   {
     path: '/forbidden',
     redirect: '/sin-permiso',
+  },
+  {
+    path: '/admin/usuarios',
+    name: 'admin-users',
+    component: UsersView,
+    meta: { title: 'Gestión de Usuarios | FluxPOS', requiresAuth: true, roles: ['admin'] },
   },
   {
     path: '/:pathMatch(.*)*',

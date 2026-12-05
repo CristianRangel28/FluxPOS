@@ -50,10 +50,16 @@ router.use('/reportes', (req, res) => {
 
 const categoryRoutes = require('./categories.routes');
 const productRoutes = require('./products.routes');
+const userRoutes = require('../modules/users/users.routes');
+const customerRoutes = require('../modules/customers/customers.routes');
+const supplierRoutes = require('../modules/suppliers/suppliers.routes');
 
 router.use('/categories', categoryRoutes);
 router.use('/products', productRoutes);
 router.use('/purchases', purchaseRoutes);
+router.use('/users', userRoutes);
+router.use('/customers', customerRoutes);
+router.use('/suppliers', supplierRoutes);
 
 module.exports = router;
 
