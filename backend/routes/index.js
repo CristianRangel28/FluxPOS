@@ -1,3 +1,6 @@
+const purchaseRoutes = require('./purchases.routes');
+
+
 const express = require('express');
 const router = express.Router();
 
@@ -53,6 +56,7 @@ const supplierRoutes = require('../modules/suppliers/suppliers.routes');
 
 router.use('/categories', categoryRoutes);
 router.use('/products', productRoutes);
+router.use('/purchases', purchaseRoutes);
 router.use('/users', userRoutes);
 router.use('/customers', customerRoutes);
 router.use('/suppliers', supplierRoutes);
