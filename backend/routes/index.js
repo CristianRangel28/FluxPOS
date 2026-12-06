@@ -1,5 +1,6 @@
 const express = require('express');
 const router = express.Router();
+const saleRoutes = require('./sales.routes');
 
 const healthRoutes = require('./health.routes');
 router.use('/health', healthRoutes);
@@ -44,6 +45,18 @@ router.use('/reportes', (req, res) => {
   });
 });
 
+
+const express = require('express');
+const router = express.Router();
+const categoryRoutes = require('./categories.routes');
+const productRoutes = require('./products.routes');
+const purchaseRoutes = require('./purchases.routes');
+const saleRoutes = require('./sales.routes');  // ← nueva línea
+
+router.use('/categories', categoryRoutes);
+router.use('/products', productRoutes);
+router.use('/purchases', purchaseRoutes);
+router.use('/sales', saleRoutes);  // ← nueva línea
 const categoryRoutes = require('./categories.routes');
 const productRoutes = require('./products.routes');
 const userRoutes = require('../modules/users/users.routes');
