@@ -1,133 +1,176 @@
 const { query, getTransactionClient } = require('../../db');
 
-// Obtener inventario completo con nombre de categoría
+// GET /api/inventory — Existencias actuales (admin y seller)
 const getAllInventory = async () => {
-  try {
-    const sql = `
-      SELECT 
-        p.id AS product_id,
-        p.name AS product_name,
-        c.name AS category_name,
-        COALESCE(i.quantity, 0) AS stock_disponible
-      FROM products p
-      LEFT JOIN categories c ON p.category_id = c.id
-      LEFT JOIN inventory i ON p.id = i.product_id
-      ORDER BY p.name ASC
-    `;
-    const result = await query(sql);
-    return { success: true, rows: result.rows };
-  } catch (error) {
-    return { success: false, message: error.message };
+  const sql = `
+    SELECT
+      p.id AS product_id,
+      p.name AS product_name,
+      c.name AS category_name,
+      COALESCE(i.quantity, 0) AS stock_disponible
+    FROM products p
+    LEFT JOIN categories c ON p.category_id = c.id
+    LEFT JOIN inventory i ON p.id = i.product_id
+    ORDER BY p.name ASC
+  `;
+
+  const result = await query(sql);
+
+  if (!result.success) {
+    return {
+      success: false,
+      status: 500,
+      mensaje: 'Error al consultar el inventario',
+      detalle: result.error
+    };
   }
+
+  return {
+    success: true,
+    status: 200,
+    total: result.rows.length,
+    inventario: result.rows
+  };
 };
 
-// Registrar ajuste de inventario con TRANSACCIÓN
-const createAdjustment = async ({ productId, quantityChange, notes, userId }) => {
+// POST /api/inventory/adjustments — Ajuste manual (solo admin)
+const createAdjustment = async ({ productId, quantityChange, userId }) => {
+  if (!productId) {
+    return { success: false, status: 400, mensaje: 'El campo productId es obligatorio' };
+  }
+
+  const cambio = Number(quantityChange);
+  if (!Number.isFinite(cambio) || !Number.isInteger(cambio)) {
+    return { success: false, status: 400, mensaje: 'quantityChange debe ser un número entero (positivo = entrada, negativo = salida)' };
+  }
+  if (cambio === 0) {
+    return { success: false, status: 400, mensaje: 'quantityChange no puede ser cero' };
+  }
+
   const client = await getTransactionClient();
 
   try {
-    await client.query('BEGIN');
+    await client.begin();
 
-    // 1️⃣ Obtener cantidad actual y bloquear la fila
-    const currentResult = await client.query(
-      `SELECT id, quantity FROM inventory WHERE product_id = $1 FOR UPDATE`,
+    const current = await client.query(
+      'SELECT id, quantity FROM inventory WHERE product_id = $1 FOR UPDATE',
       [productId]
     );
 
     let inventoryId;
     let previousQuantity;
 
-    if (currentResult.rows.length === 0) {
-      // No existe registro → crearlo
+    if (current.rows.length === 0) {
       previousQuantity = 0;
-      const newResult = await client.query(
-        `INSERT INTO inventory (product_id, quantity) VALUES ($1, $2) RETURNING id, quantity`,
-        [productId, Math.max(0, quantityChange)]
+      const inserted = await client.query(
+        'INSERT INTO inventory (product_id, quantity) VALUES ($1, 0) RETURNING id',
+        [productId]
       );
-      inventoryId = newResult.rows[0].id;
+      inventoryId = inserted.rows[0].id;
     } else {
-      inventoryId = currentResult.rows[0].id;
-      previousQuantity = currentResult.rows[0].quantity;
+      inventoryId = current.rows[0].id;
+      previousQuantity = Number(current.rows[0].quantity);
     }
 
-    // 2️⃣ Calcular nueva cantidad
-    const newQuantity = previousQuantity + quantityChange;
+    const newQuantity = previousQuantity + cambio;
 
-    // ❌ No permitir stock negativo
     if (newQuantity < 0) {
-      throw new Error(`No se puede ajustar: quedaría en stock negativo (${newQuantity})`);
+      await client.rollback();
+      return {
+        success: false,
+        status: 400,
+        mensaje: `Ajuste rechazado: stock insuficiente. Existencia actual: ${previousQuantity}; cambio solicitado: ${cambio}`
+      };
     }
 
-    // 3️⃣ Actualizar inventario
     await client.query(
-      `UPDATE inventory SET quantity = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2`,
+      'UPDATE inventory SET quantity = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2',
       [newQuantity, inventoryId]
     );
 
-    // 4️⃣ Registrar movimiento
-    const movementQuantity = Math.abs(quantityChange);
     await client.query(
-      `INSERT INTO inventory_movements 
-       (product_id, quantity, previous_quantity, movement_type, notes, created_by)
-       VALUES ($1, $2, $3, 'adjustment', $4, $5)`,
-      [productId, movementQuantity, previousQuantity, notes || 'Ajuste manual', userId]
+      `INSERT INTO inventory_movements
+         (product_id, user_id, movement_type, quantity, previous_quantity, new_quantity)
+       VALUES ($1, $2, 'adjustment', $3, $4, $5)`,
+      [productId, userId, Math.abs(cambio), previousQuantity, newQuantity]
     );
 
-    await client.query('COMMIT');
+    await client.commit();
 
     return {
       success: true,
-      message: 'Ajuste registrado correctamente',
+      status: 200,
+      mensaje: cambio > 0
+        ? 'Entrada de inventario registrada correctamente'
+        : 'Salida de inventario registrada correctamente',
       data: {
+        product_id: productId,
         previous_quantity: previousQuantity,
         new_quantity: newQuantity,
-        cambio: quantityChange
+        cambio
       }
     };
   } catch (error) {
-    await client.query('ROLLBACK');
-    return { success: false, message: error.message };
-  } finally {
-    client.release();
+    await client.rollback();
+    return {
+      success: false,
+      status: 500,
+      mensaje: 'Error al registrar el ajuste de inventario',
+      detalle: error.message
+    };
   }
 };
 
-// Obtener historial de movimientos con filtros
+// GET /api/inventory/movements — Historial (solo admin)
 const getMovements = async (productId = null, movementType = null) => {
-  try {
-    let sql = `
-      SELECT 
-        im.id,
-        p.name AS product_name,
-        im.quantity,
-        im.previous_quantity,
-        im.movement_type,
-        im.notes,
-        im.created_at,
-        u.name AS created_by_name
-      FROM inventory_movements im
-      INNER JOIN products p ON im.product_id = p.id
-      LEFT JOIN users u ON im.created_by = u.id
-      WHERE 1 = 1
-    `;
-    const params = [];
+  let sql = `
+    SELECT
+      m.id,
+      m.product_id,
+      p.name AS product_name,
+      m.user_id,
+      u.username,
+      m.movement_type,
+      m.quantity,
+      m.previous_quantity,
+      m.new_quantity,
+      m.created_at
+    FROM inventory_movements m
+    INNER JOIN products p ON p.id = m.product_id
+    INNER JOIN users u ON u.id = m.user_id
+    WHERE 1 = 1
+  `;
+  const params = [];
 
-    if (productId) {
-      params.push(productId);
-      sql += ` AND im.product_id = $${params.length}`;
-    }
-    if (movementType) {
-      params.push(movementType);
-      sql += ` AND im.movement_type = $${params.length}`;
-    }
-
-    sql += ` ORDER BY im.created_at DESC`;
-
-    const result = await query(sql, params);
-    return { success: true, rows: result.rows };
-  } catch (error) {
-    return { success: false, message: error.message };
+  if (productId) {
+    params.push(productId);
+    sql += ` AND m.product_id = $${params.length}`;
   }
+
+  if (movementType) {
+    params.push(movementType);
+    sql += ` AND m.movement_type = $${params.length}`;
+  }
+
+  sql += ` ORDER BY m.created_at DESC, m.id DESC`;
+
+  const result = await query(sql, params);
+
+  if (!result.success) {
+    return {
+      success: false,
+      status: 500,
+      mensaje: 'Error al consultar el historial de movimientos',
+      detalle: result.error
+    };
+  }
+
+  return {
+    success: true,
+    status: 200,
+    total: result.rows.length,
+    movimientos: result.rows
+  };
 };
 
 module.exports = {
