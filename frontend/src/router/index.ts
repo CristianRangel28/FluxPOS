@@ -1,8 +1,9 @@
-﻿import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
+import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import LoginView from '../views/LoginView.vue'
 import DashboardView from '../views/DashboardView.vue'
 import CategoriesView from '../views/CategoriesView.vue'
 import ProductsListView from '../views/ProductsListView.vue'
+import PurchasesView from '../views/PurchasesView.vue'
 import ForbiddenView from '../views/ForbiddenView.vue'
 import NotFoundView from '../views/NotFoundView.vue'
 import { setupAuthInterceptors, useAuth, type UserRole } from '../composables/useAuth'
@@ -59,6 +60,12 @@ export const routes: RouteRecordRaw[] = [
     name: 'productos',
     component: ProductsListView,
     meta: { title: 'Productos | FluxPOS', requiresAuth: true, roles: ['admin', 'seller'] },
+  },
+  {
+    path: '/compras',
+    name: 'compras',
+    component: PurchasesView,
+    meta: { title: 'Compras | FluxPOS', requiresAuth: true, roles: ['admin'] },
   },
   {
     path: '/sin-permiso',
