@@ -223,7 +223,7 @@ const handleUpdateUser = async () => {
     const idx = users.value.findIndex((u) => String(u.id) === String(editForm.id))
     if (idx !== -1) {
       users.value[idx] = {
-        ...users.value[idx],
+        ...(users.value[idx] ?? {}),
         ...normalizeUser(raw),
         name: editForm.name.trim(),
         role: editForm.role,
@@ -289,7 +289,7 @@ const handleToggleStatus = async () => {
 
     const idx = users.value.findIndex((u) => String(u.id) === String(targetUser.value?.id))
     if (idx !== -1) {
-      users.value[idx].active = nextStatus
+    if (users.value[idx]) { users.value[idx].active = nextStatus }
     }
 
     feedbackMessage.value = `Usuario ${targetUser.value.username} ${nextStatus ? 'reactivado' : 'desactivado'}.`
