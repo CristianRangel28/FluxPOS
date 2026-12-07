@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import LoginView from '../views/LoginView.vue'
 import DashboardView from '../views/DashboardView.vue'
+import PosView from '../views/PosView.vue'
 import CategoriesView from '../views/CategoriesView.vue'
 import ProductsListView from '../views/ProductsListView.vue'
 import PurchasesView from '../views/PurchasesView.vue'
