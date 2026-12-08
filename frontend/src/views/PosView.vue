@@ -101,7 +101,7 @@ function normalizeProduct(row: Record<string, unknown>, index: number): PosProdu
   const id = (row.id ?? row.product_id ?? index + 1) as string | number
   const name = String(row.name ?? row.nombre ?? row.title ?? `Producto ${index + 1}`)
   const priceRaw = Number(row.sale_price ?? row.price ?? row.precio ?? row.unit_price ?? 0)
-  const stockRaw = Number(row.stock ?? row.existencias ?? row.quantity ?? row.available ?? 0)
+  const stockRaw = Number(row.stock_disponible ?? row.stock ?? row.existencias ?? row.quantity ?? row.available ?? 0)
   const catObj =
     row.category && typeof row.category === 'object'
       ? (row.category as Record<string, unknown>)
