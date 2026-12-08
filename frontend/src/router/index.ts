@@ -47,7 +47,7 @@ export const routes: RouteRecordRaw[] = [
   {
     path: '/vender',
     name: 'vender',
-    component: DashboardView,
+    component: PosView,
     meta: { title: 'Punto de Venta | FluxPOS', requiresAuth: true, roles: ['admin', 'seller'] },
   },
   {
