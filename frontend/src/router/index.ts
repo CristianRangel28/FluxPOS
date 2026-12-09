@@ -11,6 +11,8 @@ import { setupAuthInterceptors, useAuth, type UserRole } from '../composables/us
 import UsersView from '../views/UsersView.vue'
 import CustomersView from '../views/CustomersView.vue'
 import SuppliersView from '../views/SuppliersView.vue'
+import InventoryView from '../views/InventoryView.vue'
+import MovementsView from '../views/MovementsView.vue'
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -95,6 +97,18 @@ export const routes: RouteRecordRaw[] = [
     name: 'proveedores',
     component: SuppliersView,
     meta: { title: 'Proveedores | FluxPOS', requiresAuth: true, roles: ['admin'] },
+  },
+    {
+    path: '/inventario',
+    name: 'inventario',
+    component: InventoryView,
+    meta: { title: 'Inventario | FluxPOS', requiresAuth: true, roles: ['admin', 'seller'] },
+  },
+  {
+    path: '/movimientos',
+    name: 'movimientos',
+    component: MovementsView,
+    meta: { title: 'Movimientos | FluxPOS', requiresAuth: true, roles: ['admin'] },
   },
   {
     path: '/:pathMatch(.*)*',
