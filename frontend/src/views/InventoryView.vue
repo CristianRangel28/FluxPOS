@@ -4,20 +4,17 @@ import apiClient, { type ApiError } from '../services/api';
 import { useAuth } from '../composables/useAuth';
 
 interface InventoryItem {
-  id: number | string;
-  productId?: number | string;
-  productName?: string;
-  name?: string;
-  sku?: string;
-  stock: number;
+  product_id: number | string;
+  product_name: string;
+  category_name?: string;
+  stock_disponible: number;
   minStock?: number;
   min_stock?: number;
-  unit?: string;
 }
 
 interface AdjustForm {
-  itemId: string;
-  type: 'in' | 'out' | 'adjustment';
+  productId: string;
+  direction: 'in' | 'out';
   quantity: string;
   reason: string;
 }
@@ -36,15 +33,11 @@ const errorMessage = ref<string | null>(null);
 const successMessage = ref<string | null>(null);
 
 const adjustForm = reactive<AdjustForm>({
-  itemId: '',
-  type: 'adjustment',
+  productId: '',
+  direction: 'in',
   quantity: '',
   reason: '',
 });
-
-function getProductLabel(item: InventoryItem): string {
-  return item.productName || item.name || `Producto #${item.id}`;
-}
 
 function getMinStock(item: InventoryItem): number {
   const raw = item.minStock ?? item.min_stock ?? 5;
@@ -52,7 +45,7 @@ function getMinStock(item: InventoryItem): number {
 }
 
 function getStockStatus(item: InventoryItem): StockStatus {
-  const qty = Number(item.stock ?? 0);
+  const qty = Number(item.stock_disponible ?? 0);
   if (qty <= 0) return 'out';
   if (qty <= getMinStock(item)) return 'low';
   return 'normal';
@@ -68,10 +61,13 @@ function extractList(payload: unknown): InventoryItem[] {
   if (Array.isArray(payload)) {
     return payload as InventoryItem[];
   }
-  if (payload && typeof payload === 'object' && 'data' in payload) {
-    const inner = (payload as { data?: unknown }).data;
-    if (Array.isArray(inner)) {
-      return inner as InventoryItem[];
+  if (payload && typeof payload === 'object') {
+    const obj = payload as Record<string, unknown>;
+    if (Array.isArray(obj.inventario)) {
+      return obj.inventario as InventoryItem[];
+    }
+    if (Array.isArray(obj.data)) {
+      return obj.data as InventoryItem[];
     }
   }
   return [];
@@ -94,15 +90,15 @@ const filteredItems = computed(() => {
     }
     if (!term) return true;
 
-    const nameMatch = getProductLabel(item).toLowerCase().includes(term);
-    const skuMatch = (item.sku ?? '').toLowerCase().includes(term);
-    return nameMatch || skuMatch;
+    const nameMatch = (item.product_name ?? '').toLowerCase().includes(term);
+    const catMatch = (item.category_name ?? '').toLowerCase().includes(term);
+    return nameMatch || catMatch;
   });
 });
 
 function resetAdjustForm(): void {
-  adjustForm.itemId = items.value[0] ? String(items.value[0].id) : '';
-  adjustForm.type = 'adjustment';
+  adjustForm.productId = items.value[0] ? String(items.value[0].product_id) : '';
+  adjustForm.direction = 'in';
   adjustForm.quantity = '';
   adjustForm.reason = '';
 }
@@ -112,7 +108,7 @@ function openAdjustModal(preselectedItem?: InventoryItem): void {
   errorMessage.value = null;
   resetAdjustForm();
   if (preselectedItem) {
-    adjustForm.itemId = String(preselectedItem.id);
+    adjustForm.productId = String(preselectedItem.product_id);
   }
   isAdjustModalOpen.value = true;
 }
@@ -142,27 +138,28 @@ async function handleAdjustSubmit(): Promise<void> {
     return;
   }
 
-  const selected = items.value.find((it) => String(it.id) === adjustForm.itemId);
-  const parsedQty = Number(adjustForm.quantity);
+  const selected = items.value.find((it) => String(it.product_id) === adjustForm.productId);
+  const absQty = Number(adjustForm.quantity);
 
   if (!selected) {
     errorMessage.value = 'Selecciona un producto válido.';
     return;
   }
-  if (!Number.isFinite(parsedQty) || parsedQty <= 0) {
+  if (!Number.isFinite(absQty) || absQty <= 0) {
     errorMessage.value = 'Ingresa una cantidad mayor a cero.';
     return;
   }
+
+  const quantityChange = adjustForm.direction === 'out' ? -absQty : absQty;
 
   isSubmitting.value = true;
   errorMessage.value = null;
   successMessage.value = null;
 
   const payload = {
-    productId: selected.productId ?? selected.id,
-    type: adjustForm.type,
-    quantity: parsedQty,
-    reason: adjustForm.reason.trim() || undefined,
+    productId: selected.product_id,
+    quantityChange,
+    ...(adjustForm.reason.trim() ? { reason: adjustForm.reason.trim() } : {}),
   };
 
   try {
@@ -195,7 +192,7 @@ onMounted(() => {
           v-model="searchQuery"
           type="search"
           class="input"
-          placeholder="Buscar producto o SKU..."
+          placeholder="Buscar producto o categoría..."
         />
 
         <select v-model="statusFilter" class="input" aria-label="Filtrar por estado de stock">
@@ -230,9 +227,8 @@ onMounted(() => {
           <thead>
             <tr>
               <th>Producto</th>
-              <th>SKU</th>
-              <th>Existencia</th>
-              <th>Mínimo</th>
+              <th>Categoría</th>
+              <th>Existencia disponible</th>
               <th>Estado</th>
               <th v-if="isAdmin">Acción</th>
             </tr>
@@ -240,13 +236,12 @@ onMounted(() => {
           <tbody>
             <tr
               v-for="item in filteredItems"
-              :key="String(item.id)"
+              :key="String(item.product_id)"
               :class="`row-${getStockStatus(item)}`"
             >
-              <td>{{ getProductLabel(item) }}</td>
-              <td>{{ item.sku || '—' }}</td>
-              <td>{{ item.stock }} {{ item.unit || '' }}</td>
-              <td>{{ getMinStock(item) }}</td>
+              <td>{{ item.product_name }}</td>
+              <td>{{ item.category_name || '—' }}</td>
+              <td>{{ item.stock_disponible }}</td>
               <td>
                 <span :class="`badge badge-${getStockStatus(item)}`">
                   {{ getStatusLabel(getStockStatus(item)) }}
@@ -295,24 +290,23 @@ onMounted(() => {
         <form class="modal-form" @submit.prevent="handleAdjustSubmit">
           <label class="field">
             <span>Producto</span>
-            <select v-model="adjustForm.itemId" class="input" required>
+            <select v-model="adjustForm.productId" class="input" required>
               <option value="" disabled>Selecciona un producto</option>
               <option
                 v-for="item in items"
-                :key="String(item.id)"
-                :value="String(item.id)"
+                :key="String(item.product_id)"
+                :value="String(item.product_id)"
               >
-                {{ getProductLabel(item) }} (Actual: {{ item.stock }})
+                {{ item.product_name }} (Disponible: {{ item.stock_disponible }})
               </option>
             </select>
           </label>
 
           <label class="field">
-            <span>Tipo de ajuste</span>
-            <select v-model="adjustForm.type" class="input">
-              <option value="adjustment">Ajuste manual</option>
-              <option value="in">Entrada</option>
-              <option value="out">Salida</option>
+            <span>Sentido del ajuste</span>
+            <select v-model="adjustForm.direction" class="input">
+              <option value="in">Entrada (+)</option>
+              <option value="out">Salida (-)</option>
             </select>
           </label>
 

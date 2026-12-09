@@ -2,13 +2,16 @@
 import { computed, onMounted, ref } from 'vue';
 import apiClient, { type ApiError } from '../services/api';
 
+type MovementType = 'purchase' | 'sale' | 'adjustment' | 'sale_reversal';
+
 interface MovementItem {
-  id: number | string;
-  productName?: string;
-  product?: { name?: string };
-  type?: string;
-  movementType?: string;
-  quantity?: number;
+  id?: number | string;
+  movement_id?: number | string;
+  product_name: string;
+  movement_type: MovementType | string;
+  previous_quantity: number;
+  new_quantity: number;
+  username?: string;
   reason?: string;
   createdAt?: string;
   created_at?: string;
@@ -16,28 +19,40 @@ interface MovementItem {
 
 const movements = ref<MovementItem[]>([]);
 const productQuery = ref('');
-const typeFilter = ref('all');
+const typeFilter = ref<'all' | MovementType>('all');
 const isLoading = ref(false);
 const errorMessage = ref<string | null>(null);
 
-function getProductName(item: MovementItem): string {
-  return item.productName || item.product?.name || 'Producto';
-}
-
-function getMovementType(item: MovementItem): string {
-  return (item.type || item.movementType || 'adjustment').toLowerCase();
+function normalizeType(raw: unknown): string {
+  return String(raw ?? '').toLowerCase();
 }
 
 function formatTypeLabel(type: string): string {
-  if (type === 'in' || type === 'entrada' || type === 'entry') return 'Entrada';
-  if (type === 'out' || type === 'salida' || type === 'exit' || type === 'sale') return 'Salida';
-  return 'Ajuste';
+  switch (type) {
+    case 'purchase':
+      return 'Compra';
+    case 'sale':
+      return 'Venta';
+    case 'adjustment':
+      return 'Ajuste';
+    case 'sale_reversal':
+      return 'Reversión de venta';
+    default:
+      return type || 'Movimiento';
+  }
 }
 
 function getBadgeClass(type: string): string {
-  if (type === 'in' || type === 'entrada' || type === 'entry') return 'badge-in';
-  if (type === 'out' || type === 'salida' || type === 'exit' || type === 'sale') return 'badge-out';
-  return 'badge-adj';
+  switch (type) {
+    case 'purchase':
+      return 'badge-purchase';
+    case 'sale':
+      return 'badge-sale';
+    case 'sale_reversal':
+      return 'badge-reversal';
+    default:
+      return 'badge-adjustment';
+  }
 }
 
 function formatDate(item: MovementItem): string {
@@ -51,10 +66,13 @@ function extractList(payload: unknown): MovementItem[] {
   if (Array.isArray(payload)) {
     return payload as MovementItem[];
   }
-  if (payload && typeof payload === 'object' && 'data' in payload) {
-    const inner = (payload as { data?: unknown }).data;
-    if (Array.isArray(inner)) {
-      return inner as MovementItem[];
+  if (payload && typeof payload === 'object') {
+    const obj = payload as Record<string, unknown>;
+    if (Array.isArray(obj.movimientos)) {
+      return obj.movimientos as MovementItem[];
+    }
+    if (Array.isArray(obj.data)) {
+      return obj.data as MovementItem[];
     }
   }
   return [];
@@ -71,15 +89,15 @@ const filteredMovements = computed(() => {
   const term = productQuery.value.trim().toLowerCase();
 
   return movements.value.filter((item) => {
-    const type = getMovementType(item);
-    if (typeFilter.value !== 'all' && type !== typeFilter.value) {
+    const movType = normalizeType(item.movement_type);
+    if (typeFilter.value !== 'all' && movType !== typeFilter.value) {
       return false;
     }
     if (!term) return true;
 
-    const prodMatch = getProductName(item).toLowerCase().includes(term);
-    const reasonMatch = (item.reason ?? '').toLowerCase().includes(term);
-    return prodMatch || reasonMatch;
+    const prodMatch = (item.product_name ?? '').toLowerCase().includes(term);
+    const userMatch = (item.username ?? '').toLowerCase().includes(term);
+    return prodMatch || userMatch;
   });
 });
 
@@ -107,7 +125,7 @@ onMounted(() => {
     <header class="view-header">
       <div>
         <h1>Movimientos de inventario</h1>
-        <p class="subtitle">Auditoría de entradas, salidas y ajustes.</p>
+        <p class="subtitle">Auditoría de compras, ventas, ajustes y reversiones.</p>
       </div>
 
       <div class="toolbar">
@@ -115,14 +133,15 @@ onMounted(() => {
           v-model="productQuery"
           type="search"
           class="input"
-          placeholder="Filtrar por producto..."
+          placeholder="Filtrar por producto o usuario..."
         />
 
         <select v-model="typeFilter" class="input" aria-label="Filtrar por tipo de movimiento">
           <option value="all">Todos los tipos</option>
-          <option value="in">Entrada</option>
-          <option value="out">Salida</option>
-          <option value="adjustment">Ajuste</option>
+          <option value="purchase">purchase (Compra)</option>
+          <option value="sale">sale (Venta)</option>
+          <option value="adjustment">adjustment (Ajuste)</option>
+          <option value="sale_reversal">sale_reversal (Reversión de venta)</option>
         </select>
 
         <button type="button" class="btn-neutral" @click="fetchMovements">
@@ -146,21 +165,26 @@ onMounted(() => {
               <th>Fecha</th>
               <th>Producto</th>
               <th>Tipo</th>
-              <th>Cantidad</th>
-              <th>Motivo</th>
+              <th>Cantidad anterior</th>
+              <th>Cantidad nueva</th>
+              <th>Usuario</th>
             </tr>
           </thead>
           <tbody>
-            <tr v-for="mov in filteredMovements" :key="String(mov.id)">
+            <tr
+              v-for="(mov, idx) in filteredMovements"
+              :key="String(mov.id ?? mov.movement_id ?? idx)"
+            >
               <td>{{ formatDate(mov) }}</td>
-              <td>{{ getProductName(mov) }}</td>
+              <td>{{ mov.product_name }}</td>
               <td>
-                <span :class="`badge ${getBadgeClass(getMovementType(mov))}`">
-                  {{ formatTypeLabel(getMovementType(mov)) }}
+                <span :class="`badge ${getBadgeClass(normalizeType(mov.movement_type))}`">
+                  {{ formatTypeLabel(normalizeType(mov.movement_type)) }}
                 </span>
               </td>
-              <td>{{ mov.quantity ?? '—' }}</td>
-              <td>{{ mov.reason || '—' }}</td>
+              <td>{{ mov.previous_quantity }}</td>
+              <td>{{ mov.new_quantity }}</td>
+              <td>{{ mov.username || '—' }}</td>
             </tr>
           </tbody>
         </table>
@@ -246,19 +270,24 @@ onMounted(() => {
   font-weight: 600;
 }
 
-.badge-in {
+.badge-purchase {
   background-color: #dcfce7;
   color: #166534;
 }
 
-.badge-out {
+.badge-sale {
   background-color: #fee2e2;
   color: #991b1b;
 }
 
-.badge-adj {
+.badge-adjustment {
   background-color: #fef3c7;
   color: #92400e;
+}
+
+.badge-reversal {
+  background-color: #e0e7ff;
+  color: #3730a3;
 }
 
 .alert {
