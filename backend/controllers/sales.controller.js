@@ -303,9 +303,160 @@ const crear = async (req, res) => {
   }
 };
 
+// ============================================================
+// POST /api/sales/:id/cancel  (solo admin)
+// Anula una venta devolviendo el stock al inventario de forma atómica
+// Transacción SQL: BEGIN -> validaciones -> devolver stock ->
+// movimiento 'sale_reversal' -> marcar 'cancelled' -> COMMIT/ROLLBACK
+// ============================================================
+const anular = async (req, res) => {
+  let txc = null;
+  let transaccionAbierta = false;
+
+  try {
+    const { id } = req.params;
+    const usuarioId = req.user.sub;
+
+    // --- Abrir transacción ---
+    txc = await db.getTransactionClient();
+    await txc.begin();
+    transaccionAbierta = true;
+
+    // --- 1) Bloquear la venta y validar que exista ---
+    const ventaRes = await txc.query(
+      `SELECT * FROM sales WHERE id = $1 FOR UPDATE`,
+      [id]
+    );
+
+    if (ventaRes.rows.length === 0) {
+      await txc.rollback();
+      transaccionAbierta = false;
+      return res.status(404).json({ success: false, error: 'Venta no encontrada' });
+    }
+
+    const venta = ventaRes.rows[0];
+
+    // --- 2) Validar estado: solo se puede anular una venta 'completed' ---
+    if (venta.status === 'cancelled') {
+      await txc.rollback();
+      transaccionAbierta = false;
+      return res.status(400).json({
+        success: false,
+        error: 'La venta ya está anulada'
+      });
+    }
+
+    if (venta.status !== 'completed') {
+      await txc.rollback();
+      transaccionAbierta = false;
+      return res.status(400).json({
+        success: false,
+        error: `No se puede anular una venta en estado '${venta.status}'`
+      });
+    }
+
+    // --- 3) Leer los detalles de la venta (bloqueados para la transacción) ---
+    const detallesRes = await txc.query(
+      `SELECT d.product_id, p.name AS product_name, d.quantity
+       FROM sale_details d
+       JOIN products p ON p.id = d.product_id
+       WHERE d.sale_id = $1
+       FOR UPDATE`,
+      [id]
+    );
+
+    if (detallesRes.rows.length === 0) {
+      await txc.rollback();
+      transaccionAbierta = false;
+      return res.status(400).json({
+        success: false,
+        error: 'La venta no tiene productos asociados; no se puede anular'
+      });
+    }
+
+    // --- 4) Devolver el stock y registrar movimiento 'sale_reversal' ---
+    const movimientos = [];
+
+    for (const det of detallesRes.rows) {
+      const cantidad = Number(det.quantity);
+
+      // Bloquear la fila de inventario del producto
+      const inv = await txc.query(
+        `SELECT quantity FROM inventory WHERE product_id = $1 FOR UPDATE`,
+        [det.product_id]
+      );
+      const stockAnterior = inv.rows.length > 0 ? Number(inv.rows[0].quantity) : 0;
+      const stockNuevo = stockAnterior + cantidad;
+
+      // Sumar de nuevo al inventario (crea la fila si no existía)
+      await txc.query(
+        `INSERT INTO inventory (product_id, quantity, updated_at)
+         VALUES ($1, $2, NOW())
+         ON CONFLICT (product_id) DO UPDATE
+         SET quantity = inventory.quantity + EXCLUDED.quantity,
+             updated_at = NOW()`,
+        [det.product_id, cantidad]
+      );
+
+      // Registrar auditoría de devolución (reversión de venta)
+      await txc.query(
+        `INSERT INTO inventory_movements
+           (product_id, user_id, movement_type, quantity, previous_quantity, new_quantity)
+         VALUES ($1, $2, 'sale_reversal', $3, $4, $5)`,
+        [det.product_id, usuarioId, cantidad, stockAnterior, stockNuevo]
+      );
+
+      movimientos.push({
+        product_id: det.product_id,
+        product_name: det.product_name,
+        quantity: cantidad,
+        stock_anterior: stockAnterior,
+        stock_nuevo: stockNuevo
+      });
+    }
+
+    // --- 5) Marcar la venta como cancelada (el CHECK exige cancelled_at y cancelled_by) ---
+    const actualizada = await txc.query(
+      `UPDATE sales
+       SET status = 'cancelled',
+           cancelled_at = NOW(),
+           cancelled_by = $1,
+           updated_at = NOW()
+       WHERE id = $2
+       RETURNING *`,
+      [usuarioId, id]
+    );
+
+    // --- Todo bien: CONFIRMAR transacción ---
+    await txc.commit();
+    transaccionAbierta = false;
+
+    return res.status(200).json({
+      success: true,
+      mensaje: 'Venta anulada correctamente; el stock fue devuelto al inventario',
+      venta: actualizada.rows[0],
+      movimientos
+    });
+  } catch (error) {
+    // --- Cualquier error: ROLLBACK para mantener la integridad ---
+    try {
+      if (transaccionAbierta && txc) {
+        await txc.rollback();
+      }
+    } catch (rollbackError) {
+      console.error('Error al hacer rollback:', rollbackError.message);
+    }
+    return res.status(500).json({
+      success: false,
+      error: error.message || 'Error interno al anular la venta'
+    });
+  }
+};
+
 module.exports = {
   metodosPago,
   listar,
   obtenerPorId,
-  crear
+  crear,
+  anular
 };

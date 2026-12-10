@@ -4,17 +4,23 @@ const { Pool } = require('pg');
 require('dotenv').config();
 
 // Configuración del pool de conexiones (Soporta DATABASE_URL o variables individuales)
-const pool = new Pool(
-  process.env.DATABASE_URL
-    ? { connectionString: process.env.DATABASE_URL }
-    : {
-        host: process.env.DB_HOST || 'localhost',
-        port: process.env.DB_PORT || 5432,
-        user: process.env.DB_USER || 'postgres',
-        password: process.env.DB_PASSWORD,
-        database: process.env.DB_NAME || 'fluxpos',
-      }
-);
+const dbConfig = process.env.DATABASE_URL
+  ? { connectionString: process.env.DATABASE_URL }
+  : {
+      host: process.env.DB_HOST || 'localhost',
+      port: process.env.DB_PORT || 5432,
+      user: process.env.DB_USER || 'postgres',
+      password: process.env.DB_PASSWORD,
+      database: process.env.DB_NAME || 'fluxpos',
+    };
+
+// Producción en la nube (Neon): PostgreSQL exige conexión SSL.
+// rejectUnauthorized: false evita fallos por certificados autofirmados / proxies.
+if (process.env.DATABASE_URL && process.env.NODE_ENV === 'production') {
+  dbConfig.ssl = { rejectUnauthorized: false };
+}
+
+const pool = new Pool(dbConfig);
 
 /**
  * Ejecuta una consulta SQL parametrizada
