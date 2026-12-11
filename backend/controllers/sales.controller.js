@@ -1,11 +1,8 @@
 // backend/controllers/sales.controller.js
-// Si tu proyecto usa backend/utils/db.js en lugar de backend/db/index.js,
-// cambia la línea de abajo por: const db = require('../utils/db');
 const db = require('../db');
 
 // ============================================================
 // GET /api/sales/payment-methods  (admin y seller)
-// Devuelve los métodos de pago activos
 // ============================================================
 const metodosPago = async (req, res) => {
   try {
@@ -28,7 +25,6 @@ const metodosPago = async (req, res) => {
 
 // ============================================================
 // GET /api/sales  (admin y seller)
-// Lista todas las ventas
 // ============================================================
 const listar = async (req, res) => {
   try {
@@ -54,7 +50,6 @@ const listar = async (req, res) => {
 
 // ============================================================
 // GET /api/sales/:id  (admin y seller)
-// Detalle de una venta con sus productos y el pago
 // ============================================================
 const obtenerPorId = async (req, res) => {
   try {
@@ -102,8 +97,7 @@ const obtenerPorId = async (req, res) => {
 
 // ============================================================
 // POST /api/sales  (admin y seller)
-// Registra venta + detalles + pago + descuento de inventario
-// TODO dentro de una única transacción SQL (BEGIN/COMMIT/ROLLBACK)
+// Registra venta, detalles, pago, descuento de inventario y movimiento 'sale'
 // ============================================================
 const crear = async (req, res) => {
   let txc = null;
@@ -112,7 +106,6 @@ const crear = async (req, res) => {
   try {
     const { customer_id, payment_method_id, reference, items } = req.body;
 
-    // --- Validaciones básicas del cuerpo ---
     if (!payment_method_id) {
       return res.status(400).json({ success: false, error: 'payment_method_id es obligatorio' });
     }
@@ -120,12 +113,10 @@ const crear = async (req, res) => {
       return res.status(400).json({ success: false, error: 'items debe ser un arreglo con al menos un producto' });
     }
 
-    // --- Abrir transacción ---
     txc = await db.getTransactionClient();
     await txc.begin();
     transaccionAbierta = true;
 
-    // --- Validar método de pago activo ---
     const metodo = await txc.query(
       `SELECT id, name FROM payment_methods WHERE id = $1 AND is_active = TRUE`,
       [payment_method_id]
@@ -138,9 +129,7 @@ const crear = async (req, res) => {
     }
     const nombreMetodo = metodo.rows[0].name;
 
-    // --- Resolver cliente: si no se envía, usar "Cliente general" ---
     let clienteId = null;
-
     if (customer_id) {
       const cli = await txc.query(`SELECT id FROM customers WHERE id = $1`, [customer_id]);
       if (cli.rows.length === 0) {
@@ -163,7 +152,6 @@ const crear = async (req, res) => {
       }
     }
 
-    // --- Validar cada producto: existencia y stock suficiente (FOR UPDATE) ---
     const productos = [];
     const errores = [];
 
@@ -175,7 +163,6 @@ const crear = async (req, res) => {
         continue;
       }
 
-      // 1) Bloquear el producto para evitar ventas simultáneas
       const prod = await txc.query(
         `SELECT id, name, sale_price FROM products WHERE id = $1 FOR UPDATE`,
         [it.product_id]
@@ -188,14 +175,12 @@ const crear = async (req, res) => {
 
       const fila = prod.rows[0];
 
-      // 2) Leer el stock por separado (evita el error de FOR UPDATE con LEFT JOIN)
       const inv = await txc.query(
         `SELECT quantity FROM inventory WHERE product_id = $1`,
         [it.product_id]
       );
       const stock = inv.rows.length > 0 ? Number(inv.rows[0].quantity) : 0;
 
-      // 3) Validar stock
       if (stock < quantity) {
         errores.push(`${fila.name}: stock insuficiente (hay ${stock}, se piden ${quantity})`);
         continue;
@@ -215,7 +200,6 @@ const crear = async (req, res) => {
       });
     }
 
-    // Si hay errores de stock -> ROLLBACK y responder 400
     if (errores.length > 0) {
       await txc.rollback();
       transaccionAbierta = false;
@@ -226,13 +210,11 @@ const crear = async (req, res) => {
       });
     }
 
-    // --- Calcular totales ---
     const subtotal = Number(productos.reduce((s, p) => s + p.subtotal, 0).toFixed(2));
     const total = subtotal;
     const sale_number = `VENTA-${Date.now()}`;
     const userId = req.user.sub;
 
-    // --- 1) Crear cabecera de la venta ---
     const venta = await txc.query(
       `INSERT INTO sales (customer_id, user_id, sale_number, subtotal, total, status)
        VALUES ($1, $2, $3, $4, $5, 'completed')
@@ -241,7 +223,6 @@ const crear = async (req, res) => {
     );
     const saleId = venta.rows[0].id;
 
-    // --- 2) Crear los detalles de la venta ---
     for (const p of productos) {
       await txc.query(
         `INSERT INTO sale_details (sale_id, product_id, quantity, unit_price, subtotal)
@@ -250,14 +231,12 @@ const crear = async (req, res) => {
       );
     }
 
-    // --- 3) Registrar el pago ---
     await txc.query(
       `INSERT INTO payments (sale_id, name_method, amount, reference)
        VALUES ($1, $2, $3, $4)`,
       [saleId, nombreMetodo, total, reference || null]
     );
 
-    // --- 4) Descontar inventario y registrar movimiento tipo 'sale' ---
     for (const p of productos) {
       await txc.query(
         `INSERT INTO inventory (product_id, quantity, updated_at)
@@ -276,7 +255,6 @@ const crear = async (req, res) => {
       );
     }
 
-    // --- Todo bien: CONFIRMAR transacción ---
     await txc.commit();
     transaccionAbierta = false;
 
@@ -288,7 +266,6 @@ const crear = async (req, res) => {
       total
     });
   } catch (error) {
-    // --- Cualquier error: ROLLBACK para mantener la integridad ---
     try {
       if (transaccionAbierta && txc) {
         await txc.rollback();
@@ -303,9 +280,147 @@ const crear = async (req, res) => {
   }
 };
 
+// ============================================================
+// POST /api/sales/:id/cancel  (SOLO admin)
+// Anula venta: valida completed, devuelve stock, registra
+// 'sale_reversal' y marca cancelled_at / cancelled_by
+// Todo dentro de una única transacción SQL
+// ============================================================
+const anularVenta = async (req, res) => {
+  let txc = null;
+  let transaccionAbierta = false;
+
+  try {
+    const { id } = req.params;
+    const usuarioId = req.user.sub;
+
+    txc = await db.getTransactionClient();
+    await txc.begin();
+    transaccionAbierta = true;
+
+    // 1) Validar que la venta exista (bloqueada para la transacción)
+    const ventaRes = await txc.query(
+      `SELECT * FROM sales WHERE id = $1 FOR UPDATE`,
+      [id]
+    );
+
+    if (ventaRes.rows.length === 0) {
+      await txc.rollback();
+      transaccionAbierta = false;
+      return res.status(404).json({ success: false, error: 'Venta no encontrada' });
+    }
+
+    const venta = ventaRes.rows[0];
+
+    // 2) Rechazar si ya estaba anulada
+    if (venta.status === 'cancelled') {
+      await txc.rollback();
+      transaccionAbierta = false;
+      return res.status(400).json({ success: false, error: 'La venta ya está anulada' });
+    }
+
+    // 3) Solo se anulan ventas completadas
+    if (venta.status !== 'completed') {
+      await txc.rollback();
+      transaccionAbierta = false;
+      return res.status(400).json({ success: false, error: `No se puede anular una venta en estado '${venta.status}'` });
+    }
+
+    // 4) Detalles de la venta
+    const detallesRes = await txc.query(
+      `SELECT d.product_id, p.name AS product_name, d.quantity
+       FROM sale_details d
+       JOIN products p ON p.id = d.product_id
+       WHERE d.sale_id = $1`,
+      [id]
+    );
+
+    if (detallesRes.rows.length === 0) {
+      await txc.rollback();
+      transaccionAbierta = false;
+      return res.status(400).json({ success: false, error: 'La venta no tiene productos asociados; no se puede anular' });
+    }
+
+    // 5) Devolver stock y registrar movimiento 'sale_reversal'
+    const movimientos = [];
+
+    for (const item of detallesRes.rows) {
+      const cantidad = Number(item.quantity);
+
+      const inv = await txc.query(
+        `SELECT quantity FROM inventory WHERE product_id = $1 FOR UPDATE`,
+        [item.product_id]
+      );
+      const stockAnterior = inv.rows.length > 0 ? Number(inv.rows[0].quantity) : 0;
+      const stockNuevo = stockAnterior + cantidad;
+
+      // Sumar unidades de vuelta (crea la fila si no existía)
+      await txc.query(
+        `INSERT INTO inventory (product_id, quantity, updated_at)
+         VALUES ($1, $2, NOW())
+         ON CONFLICT (product_id) DO UPDATE
+         SET quantity = inventory.quantity + EXCLUDED.quantity,
+             updated_at = NOW()`,
+        [item.product_id, cantidad]
+      );
+
+      // Auditoría de reversión de venta
+      await txc.query(
+        `INSERT INTO inventory_movements
+           (product_id, user_id, movement_type, quantity, previous_quantity, new_quantity)
+         VALUES ($1, $2, 'sale_reversal', $3, $4, $5)`,
+        [item.product_id, usuarioId, cantidad, stockAnterior, stockNuevo]
+      );
+
+      movimientos.push({
+        product_id: item.product_id,
+        product_name: item.product_name,
+        quantity: cantidad,
+        stock_anterior: stockAnterior,
+        stock_nuevo: stockNuevo
+      });
+    }
+
+    // 6) Marcar la venta como cancelada
+    const actualizada = await txc.query(
+      `UPDATE sales
+       SET status = 'cancelled',
+           cancelled_at = NOW(),
+           cancelled_by = $1,
+           updated_at = NOW()
+       WHERE id = $2
+       RETURNING *`,
+      [usuarioId, id]
+    );
+
+    await txc.commit();
+    transaccionAbierta = false;
+
+    return res.status(200).json({
+      success: true,
+      mensaje: 'Venta anulada correctamente; el stock fue devuelto al inventario',
+      venta: actualizada.rows[0],
+      movimientos
+    });
+  } catch (error) {
+    try {
+      if (transaccionAbierta && txc) {
+        await txc.rollback();
+      }
+    } catch (rollbackError) {
+      console.error('Error al hacer rollback:', rollbackError.message);
+    }
+    return res.status(500).json({
+      success: false,
+      error: error.message || 'Error interno al anular la venta'
+    });
+  }
+};
+
 module.exports = {
   metodosPago,
   listar,
   obtenerPorId,
-  crear
+  crear,
+  anularVenta
 };
