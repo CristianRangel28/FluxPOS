@@ -13,6 +13,7 @@ import CustomersView from '../views/CustomersView.vue'
 import SuppliersView from '../views/SuppliersView.vue'
 import InventoryView from '../views/InventoryView.vue'
 import MovementsView from '../views/MovementsView.vue'
+import SalesHistoryView from '../views/SalesHistoryView.vue'
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -109,6 +110,12 @@ export const routes: RouteRecordRaw[] = [
     name: 'movimientos',
     component: MovementsView,
     meta: { title: 'Movimientos | FluxPOS', requiresAuth: true, roles: ['admin'] },
+  },
+  {
+    path: '/ventas',
+    name: 'ventas',
+    component: SalesHistoryView,
+    meta: { title: 'Historial de Ventas | FluxPOS', requiresAuth: true, roles: ['admin', 'seller'] },
   },
   {
     path: '/:pathMatch(.*)*',
