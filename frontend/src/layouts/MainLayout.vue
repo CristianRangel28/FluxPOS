@@ -24,16 +24,15 @@ async function handleLogout() {
           <RouterLink v-if="!isAuthenticated" class="nav-link" to="/login">Login</RouterLink>
           <template v-else>
             <RouterLink v-if="isAdmin" class="nav-link" to="/admin">Admin</RouterLink>
-            <RouterLink v-if="isAdmin" class="nav-link" to="/compras">Compras</RouterLink>
             <RouterLink class="nav-link" to="/dashboard">Dashboard</RouterLink>
             <RouterLink class="nav-link" to="/vender">Vender</RouterLink>
-            <RouterLink class="nav-link" to="/productos">Productos</RouterLink>
-            <RouterLink class="nav-link" to="/categorias">Categor�as</RouterLink>
             <RouterLink class="nav-link" to="/inventario">Inventario</RouterLink>
             <RouterLink v-if="isAdmin" class="nav-link" to="/movimientos">Movimientos</RouterLink>
-            <RouterLink v-if="isAdmin" class="nav-link" to="/admin/usuarios">Usuarios</RouterLink>
             <RouterLink class="nav-link" to="/clientes">Clientes</RouterLink>
             <RouterLink v-if="isAdmin" class="nav-link" to="/proveedores">Proveedores</RouterLink>
+            <RouterLink v-if="isAdmin" class="nav-link" to="/compras">Compras</RouterLink>
+            <RouterLink v-if="isAdmin" class="nav-link" to="/admin/categorias">Categorías</RouterLink>
+            <RouterLink v-if="isAdmin" class="nav-link" to="/admin/usuarios">Usuarios</RouterLink>
             <button type="button" class="nav-link logout-btn" @click="handleLogout">
               Cerrar sesión
             </button>
@@ -74,15 +73,17 @@ async function handleLogout() {
   margin: 0 auto;
   padding: 0.85rem 1.25rem;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 1rem;
+  gap: 0.75rem 1rem;
 }
 
 .brand-group {
   display: flex;
   align-items: center;
   gap: 0.55rem;
+  flex-shrink: 0;
 }
 
 .brand-badge {
@@ -103,8 +104,9 @@ async function handleLogout() {
 
 .main-nav {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem;
+  gap: 0.4rem;
 }
 
 .nav-link {
@@ -117,6 +119,7 @@ async function handleLogout() {
   background: transparent;
   border: 0;
   cursor: pointer;
+  white-space: nowrap;
   transition: background-color 0.15s ease, color 0.15s ease;
 }
 
