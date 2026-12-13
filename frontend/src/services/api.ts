@@ -1,7 +1,7 @@
 import axios from 'axios';
 import type { AxiosError, InternalAxiosRequestConfig } from 'axios';
 
-export interface ApiError extends AxiosError<{ message?: string; mensaje?: string }> {
+export interface ApiError extends AxiosError<{ message?: string; mensaje?: string; error?: string }> {
   userMessage?: string;
 }
 
@@ -68,7 +68,7 @@ const buildUserMessage = (error: ApiError): string => {
     return 'No fue posible conectar con el servidor. Verifica tu conexión o que el backend esté activo.';
   }
 
-  const backendMsg = error.response.data?.message || error.response.data?.mensaje;
+    const backendMsg = error.response.data?.message || error.response.data?.mensaje || error.response.data?.error;
   if (backendMsg && typeof backendMsg === 'string') {
     return backendMsg;
   }
