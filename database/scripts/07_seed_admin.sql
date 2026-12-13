@@ -23,6 +23,6 @@ SELECT
     crypt('Admin123*', gen_salt('bf', 10)),
     TRUE
 FROM roles r
-WHERE r.name = 'administrador'
+WHERE r.name = 'admin'
 
 ON CONFLICT (username) DO NOTHING;
