@@ -253,6 +253,15 @@ function decrementLine(index: number) {
   }
 }
 
+function normalizeLineQuantity(line: CartLine) {
+  const quantity = Number(line.quantity)
+  if (!Number.isFinite(quantity) || quantity < 1) {
+    line.quantity = 1
+    return
+  }
+  line.quantity = Math.min(Math.floor(quantity), line.product.stock)
+}
+
 function clearCart() {
   cart.value = []
   errorMessage.value = ''
@@ -558,7 +567,17 @@ onMounted(async () => {
                 >
                   −
                 </button>
-                <strong class="qty-val">{{ line.quantity }}</strong>
+                <input
+                  v-model.number="line.quantity"
+                  class="qty-input"
+                  type="number"
+                  min="1"
+                  step="1"
+                  :max="line.product.stock"
+                  :aria-label="`Cantidad de ${line.product.name}`"
+                  @change="normalizeLineQuantity(line)"
+                  @blur="normalizeLineQuantity(line)"
+                />
                 <button
                   type="button"
                   class="qty-btn"
@@ -929,6 +948,19 @@ onMounted(async () => {
   min-width: 20px;
   text-align: center;
   font-size: 0.9rem;
+}
+
+.qty-input {
+  width: 68px;
+  min-height: 30px;
+  padding: 0.2rem 0.3rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: #fff;
+  color: #0f172a;
+  font: inherit;
+  font-size: 0.9rem;
+  text-align: center;
 }
 
 .line-subtotal {
