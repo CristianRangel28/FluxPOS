@@ -57,6 +57,11 @@ function extractList(payload: unknown): Supplier[] {
       return inner as Supplier[];
     }
   }
+  if (payload && typeof payload === 'object') {
+    const obj = payload as { suppliers?: unknown; proveedores?: unknown }
+    if (Array.isArray(obj.suppliers)) return obj.suppliers as Supplier[]
+    if (Array.isArray(obj.proveedores)) return obj.proveedores as Supplier[]
+  }
   return [];
 }
 
@@ -86,8 +91,8 @@ async function fetchSuppliers(): Promise<void> {
     const response = await apiClient.get(ENDPOINT);
     suppliers.value = extractList(response.data);
   } catch (err) {
-    errorMessage.value =
-      err instanceof Error ? err.message : 'No se pudieron cargar los proveedores.';
+    const apiError = err as { userMessage?: string }
+    errorMessage.value = apiError.userMessage || 'No se pudieron cargar los proveedores.'
   } finally {
     isLoading.value = false;
   }
@@ -117,8 +122,8 @@ async function handleCreate(): Promise<void> {
     closeModal();
     await fetchSuppliers();
   } catch (err) {
-    errorMessage.value =
-      err instanceof Error ? err.message : 'Error al registrar el proveedor.';
+    const apiError = err as { userMessage?: string }
+    errorMessage.value = apiError.userMessage || 'Error al registrar el proveedor.'
   } finally {
     isSubmitting.value = false;
   }

@@ -8,6 +8,7 @@ async function ensureUserColumns() {
     await query(`
       ALTER TABLE users ADD COLUMN IF NOT EXISTS email VARCHAR(150);
       ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMPTZ;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN NOT NULL DEFAULT FALSE;
     `);
     columnsChecked = true;
   } catch (err) {
@@ -75,9 +76,9 @@ const create = async ({ name, username, email, role = 'seller', temporaryPasswor
   const roleId = roleName === 'admin' ? 1 : 2;
 
   const result = await query(
-    `INSERT INTO users (role_id, username, name, email, password_hash, is_active)
-     VALUES ($1, $2, $3, $4, $5, TRUE)
-     RETURNING id, role_id, username, name, COALESCE(email, '') AS email, is_active AS active, created_at`,
+    `INSERT INTO users (role_id, username, name, email, password_hash, is_active, must_change_password)
+     VALUES ($1, $2, $3, $4, $5, TRUE, TRUE)
+     RETURNING id, role_id, username, name, COALESCE(email, '') AS email, is_active AS active, must_change_password, created_at`,
     [roleId, cleanUsername, cleanName, cleanEmail, passwordHash]
   );
 
@@ -169,7 +170,7 @@ const resetPassword = async (id, temporaryPassword) => {
 
   const result = await query(
     `UPDATE users
-     SET password_hash = $1, updated_at = CURRENT_TIMESTAMP
+     SET password_hash = $1, must_change_password = TRUE, updated_at = CURRENT_TIMESTAMP
      WHERE id = $2
      RETURNING id, username, name`,
     [passwordHash, id]

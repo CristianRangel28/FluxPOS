@@ -14,6 +14,7 @@ import SuppliersView from '../views/SuppliersView.vue'
 import InventoryView from '../views/InventoryView.vue'
 import MovementsView from '../views/MovementsView.vue'
 import SalesHistoryView from '../views/SalesHistoryView.vue'
+import ChangePasswordView from '../views/ChangePasswordView.vue'
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -34,6 +35,12 @@ export const routes: RouteRecordRaw[] = [
     name: 'login',
     component: LoginView,
     meta: { title: 'Iniciar sesión | FluxPOS', guestOnly: true },
+  },
+  {
+    path: '/change-password',
+    name: 'change-password',
+    component: ChangePasswordView,
+    meta: { title: 'Crear contraseña | FluxPOS', requiresAuth: true },
   },
   {
     path: '/admin',
@@ -57,7 +64,7 @@ export const routes: RouteRecordRaw[] = [
     path: '/categorias',
     name: 'categorias',
     component: CategoriesView,
-    meta: { title: 'Categorías | FluxPOS', requiresAuth: true, roles: ['admin', 'seller'] },
+    meta: { title: 'Categorías | FluxPOS', requiresAuth: true, roles: ['admin'] },
   },
   {
     path: '/productos',
@@ -87,7 +94,7 @@ export const routes: RouteRecordRaw[] = [
     component: UsersView,
     meta: { title: 'Gestión de Usuarios | FluxPOS', requiresAuth: true, roles: ['admin'] },
   },
-    {
+  {
     path: '/clientes',
     name: 'clientes',
     component: CustomersView,
@@ -99,7 +106,7 @@ export const routes: RouteRecordRaw[] = [
     component: SuppliersView,
     meta: { title: 'Proveedores | FluxPOS', requiresAuth: true, roles: ['admin'] },
   },
-    {
+  {
     path: '/inventario',
     name: 'inventario',
     component: InventoryView,

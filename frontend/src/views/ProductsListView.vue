@@ -16,6 +16,7 @@ interface ProductItem {
   description: string | null
   cost_price: number | string
   sale_price: number | string
+  is_active?: boolean
   stock_disponible?: number | string
   stock?: number | string
 }
@@ -60,6 +61,7 @@ const formDescription = ref('')
 const formCostPrice = ref<string>('')
 const formSalePrice = ref<string>('')
 const formInitialStock = ref<string>('0')
+const formActive = ref(true)
 
 let searchDebounceTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -133,6 +135,7 @@ function openCreateModal() {
   formCostPrice.value = ''
   formSalePrice.value = ''
   formInitialStock.value = '0'
+  formActive.value = true
   modalError.value = null
   isModalOpen.value = true
 }
@@ -146,6 +149,7 @@ function openEditModal(product: ProductItem) {
   formCostPrice.value = String(product.cost_price)
   formSalePrice.value = String(product.sale_price)
   formInitialStock.value = String(getStockValue(product))
+  formActive.value = product.is_active !== false
   modalError.value = null
   isModalOpen.value = true
 }
@@ -203,6 +207,7 @@ async function handleSaveProduct() {
           description: cleanDescription ? cleanDescription : null,
           cost_price: costPriceNum,
           sale_price: salePriceNum,
+          is_active: formActive.value,
         },
       )
       feedbackMessage.value = data.mensaje || 'Producto actualizado correctamente.'
@@ -318,9 +323,10 @@ onBeforeUnmount(() => {
           <tr>
             <th>Nombre</th>
             <th>Categoría</th>
-            <th>Precio venta</th>
-            <th>Precio costo</th>
-            <th>Stock actual</th>
+            <th v-if="isAdmin">Costo</th>
+            <th>Precio de venta</th>
+            <th>Existencias</th>
+            <th v-if="isAdmin">Estado</th>
             <th v-if="isAdmin" class="actions-col">Acciones</th>
           </tr>
         </thead>
@@ -333,11 +339,16 @@ onBeforeUnmount(() => {
             <td>
               <span class="badge">{{ resolveCategoryName(product) }}</span>
             </td>
+            <td v-if="isAdmin">{{ formatCurrency(product.cost_price) }}</td>
             <td class="fw-semibold">{{ formatCurrency(product.sale_price) }}</td>
-            <td>{{ formatCurrency(product.cost_price) }}</td>
             <td>
               <span :class="['stock-pill', { 'stock-low': getStockValue(product) <= 0 }]">
                 {{ getStockValue(product) }}
+              </span>
+            </td>
+            <td v-if="isAdmin">
+              <span class="status-pill" :class="product.is_active === false ? 'inactive' : 'active'">
+                {{ product.is_active === false ? 'Inactivo' : 'Activo' }}
               </span>
             </td>
             <td v-if="isAdmin" class="actions-col">
@@ -431,6 +442,14 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
+          <div v-if="editingProduct" class="form-group">
+            <label for="product-active">Estado</label>
+            <select id="product-active" v-model="formActive" :disabled="submitting">
+              <option :value="true">Activo</option>
+              <option :value="false">Inactivo</option>
+            </select>
+          </div>
+
           <div v-if="!editingProduct" class="form-group">
             <label for="product-initial-stock">Stock inicial</label>
             <input
@@ -508,6 +527,9 @@ onBeforeUnmount(() => {
 .modal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; }
 .modal-header h2 { margin: 0; font-size: 1.2rem; }
 .modal-form { display: flex; flex-direction: column; gap: 0.9rem; }
+.status-pill { display: inline-block; padding: .2rem .6rem; border-radius: 999px; font-size: .78rem; font-weight: 600; }
+.status-pill.active { background: #ddf3e8; color: #16895a; }
+.status-pill.inactive { background: #fbe1e1; color: #c93b3b; }
 .form-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; }
 .form-group { display: flex; flex-direction: column; gap: 0.35rem; }
 .form-group label { font-size: 0.875rem; font-weight: 500; color: #334155; }

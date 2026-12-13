@@ -12,21 +12,32 @@ const dbConfig = process.env.DATABASE_URL
       database: process.env.DB_NAME || 'fluxpos',
     };
 
-// Producción en la nube (Neon): PostgreSQL exige conexión SSL.
-// rejectUnauthorized: false evita fallos por certificados/proxies de la nube.
-// Solo se activa con DATABASE_URL y NODE_ENV=production; en local sigue igual.
-if (process.env.DATABASE_URL && process.env.NODE_ENV === 'production') {
+// Los proveedores PostgreSQL remotos como Neon requieren TLS también en desarrollo.
+const databaseHost = process.env.DATABASE_URL
+  ? new URL(process.env.DATABASE_URL).hostname
+  : (process.env.DB_HOST || 'localhost');
+const isLocalDatabase = ['localhost', '127.0.0.1', '::1'].includes(databaseHost);
+if (process.env.DATABASE_URL && !isLocalDatabase && process.env.DB_SSL !== 'false') {
   dbConfig.ssl = { rejectUnauthorized: false };
 }
 
-const pool = new Pool(dbConfig);
+const pool = new Pool({
+  ...dbConfig,
+  connectionTimeoutMillis: Number(process.env.DB_CONNECT_TIMEOUT_MS || 5000),
+});
+
+const isUnavailable = (error) => {
+  const code = String(error?.code || '');
+  return code.startsWith('08') || ['ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'ENOTFOUND', 'EHOSTUNREACH'].includes(code);
+};
 
 /**
  * Ejecuta una consulta SQL parametrizada
  */
 const query = async (text, params = []) => {
-  const client = await pool.connect();
+  let client;
   try {
+    client = await pool.connect();
     const result = await client.query(text, params);
     return {
       success: true,
@@ -40,9 +51,10 @@ const query = async (text, params = []) => {
       success: false,
       error: error.message,
       code: error.code,
+      unavailable: isUnavailable(error),
     };
   } finally {
-    client.release();
+    if (client) client.release();
   }
 };
 
@@ -82,7 +94,8 @@ const getTransactionClient = async () => {
 // Verificar conexión al iniciar
 pool.connect((err) => {
   if (err) {
-    console.error(' Error al conectar con la base de datos:', err.message);
+    const nestedCodes = Array.isArray(err.errors) ? err.errors.map((item) => item.code).filter(Boolean).join(',') : '';
+    console.error(' Error al conectar con la base de datos:', err.code || nestedCodes || err.message || err.name);
   } else {
     console.log(' Utilidad de base de datos lista y conectada');
   }

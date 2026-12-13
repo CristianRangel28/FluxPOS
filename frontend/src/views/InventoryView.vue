@@ -316,7 +316,7 @@ onMounted(() => {
               v-model="adjustForm.quantity"
               type="number"
               min="1"
-              step="any"
+              step="1"
               class="input"
               placeholder="Ej. 10"
               required

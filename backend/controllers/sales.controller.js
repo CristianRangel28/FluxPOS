@@ -28,6 +28,8 @@ const metodosPago = async (req, res) => {
 // ============================================================
 const listar = async (req, res) => {
   try {
+    const params = req.user.role === 'seller' ? [req.user.sub] : [];
+    const sellerFilter = req.user.role === 'seller' ? 'WHERE s.user_id = $1' : '';
     const result = await db.query(
       `SELECT s.id, s.sale_number, s.sale_date, s.subtotal, s.total, s.status,
               c.name AS customer_name,
@@ -35,7 +37,9 @@ const listar = async (req, res) => {
        FROM sales s
        LEFT JOIN customers c ON c.id = s.customer_id
        LEFT JOIN users u ON u.id = s.user_id
-       ORDER BY s.id DESC`
+       ${sellerFilter}
+       ORDER BY s.id DESC`,
+      params
     );
 
     if (!result.success) {
@@ -55,13 +59,15 @@ const obtenerPorId = async (req, res) => {
   try {
     const { id } = req.params;
 
+    const sellerFilter = req.user.role === 'seller' ? 'AND s.user_id = $2' : '';
+    const params = req.user.role === 'seller' ? [id, req.user.sub] : [id];
     const head = await db.query(
       `SELECT s.*, c.name AS customer_name, u.username AS usuario
        FROM sales s
        LEFT JOIN customers c ON c.id = s.customer_id
        LEFT JOIN users u ON u.id = s.user_id
-       WHERE s.id = $1`,
-      [id]
+       WHERE s.id = $1 ${sellerFilter}`,
+      params
     );
 
     if (!head.success || head.rows.length === 0) {
@@ -292,6 +298,10 @@ const anularVenta = async (req, res) => {
 
   try {
     const { id } = req.params;
+    const reason = String(req.body?.reason || '').trim();
+    if (!reason) {
+      return res.status(400).json({ success: false, error: 'El motivo de anulación es obligatorio' });
+    }
     const usuarioId = req.user.sub;
 
     txc = await db.getTransactionClient();
@@ -387,10 +397,11 @@ const anularVenta = async (req, res) => {
        SET status = 'cancelled',
            cancelled_at = NOW(),
            cancelled_by = $1,
+           cancellation_reason = $2,
            updated_at = NOW()
-       WHERE id = $2
+       WHERE id = $3
        RETURNING *`,
-      [usuarioId, id]
+      [usuarioId, reason, id]
     );
 
     await txc.commit();
