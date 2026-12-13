@@ -1,6 +1,27 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import apiClient, { type ApiError } from '../services/api'
+
+interface SupplierItem {
+  id: number | string
+  name?: string
+  nombre?: string
+}
+
+interface ProductItem {
+  id: number | string
+  name?: string
+  nombre?: string
+  cost?: number | string
+  unit_cost?: number | string
+  costo?: number | string
+}
+
+interface DraftLine {
+  productId: string
+  quantity: number
+  unitCost: number
+}
 
 interface PurchaseSummary {
   id: number | string
@@ -27,8 +48,18 @@ interface PurchaseDetail extends PurchaseSummary {
 }
 
 const purchases = ref<PurchaseSummary[]>([])
+const suppliers = ref<SupplierItem[]>([])
+const products = ref<ProductItem[]>([])
+
 const isLoading = ref(false)
 const errorMessage = ref<string | null>(null)
+const successMessage = ref<string | null>(null)
+
+const isCreateOpen = ref(false)
+const isSaving = ref(false)
+const createError = ref<string | null>(null)
+const selectedSupplierId = ref('')
+const draftLines = ref<DraftLine[]>([{ productId: '', quantity: 1, unitCost: 0 }])
 
 const isDetailOpen = ref(false)
 const isDetailLoading = ref(false)
@@ -52,17 +83,17 @@ function formatCurrency(value: unknown): string {
 }
 
 function formatDate(raw?: string): string {
-  if (!raw) return '—'
+  if (!raw) return '-'
   const d = new Date(raw)
   return Number.isNaN(d.getTime()) ? raw : d.toLocaleString('es-CO')
 }
 
-function extractPurchases(payload: unknown): PurchaseSummary[] {
-  if (Array.isArray(payload)) return payload as PurchaseSummary[]
+function extractList<T>(payload: unknown, keys: string[]): T[] {
+  if (Array.isArray(payload)) return payload as T[]
   if (payload && typeof payload === 'object') {
     const obj = payload as Record<string, unknown>
-    for (const key of ['compras', 'purchases', 'data']) {
-      if (Array.isArray(obj[key])) return obj[key] as PurchaseSummary[]
+    for (const k of keys) {
+      if (Array.isArray(obj[k])) return obj[k] as T[]
     }
   }
   return []
@@ -86,16 +117,104 @@ function extractDetail(payload: unknown, fallback: PurchaseSummary): PurchaseDet
   return { ...fallback, items: [] }
 }
 
-async function fetchPurchases(): Promise<void> {
+const draftTotal = computed(() =>
+  draftLines.value.reduce((acc, line) => {
+    const qty = Number(line.quantity || 0)
+    const cost = Number(line.unitCost || 0)
+    return acc + (Number.isFinite(qty) && Number.isFinite(cost) ? qty * cost : 0)
+  }, 0)
+)
+
+async function loadAll(): Promise<void> {
   isLoading.value = true
   errorMessage.value = null
+  const [pRes, sRes, prRes] = await Promise.allSettled([
+    apiClient.get('/purchases'),
+    apiClient.get('/suppliers'),
+    apiClient.get('/products'),
+  ])
+
+  if (pRes.status === 'fulfilled') {
+    purchases.value = extractList<PurchaseSummary>(pRes.value.data, ['compras', 'purchases', 'data'])
+  } else {
+    errorMessage.value = resolveError(pRes.reason, 'No se pudieron cargar las compras.')
+  }
+
+  if (sRes.status === 'fulfilled') {
+    suppliers.value = extractList<SupplierItem>(sRes.value.data, ['proveedores', 'suppliers', 'data'])
+  }
+
+  if (prRes.status === 'fulfilled') {
+    products.value = extractList<ProductItem>(prRes.value.data, ['productos', 'products', 'data'])
+  }
+
+  isLoading.value = false
+}
+
+function openCreateModal(): void {
+  createError.value = null
+  successMessage.value = null
+  selectedSupplierId.value = suppliers.value[0] ? String(suppliers.value[0].id) : ''
+  draftLines.value = [{ productId: '', quantity: 1, unitCost: 0 }]
+  isCreateOpen.value = true
+}
+
+function closeCreateModal(): void {
+  isCreateOpen.value = false
+  createError.value = null
+}
+
+function addLine(): void {
+  draftLines.value.push({ productId: '', quantity: 1, unitCost: 0 })
+}
+
+function removeLine(index: number): void {
+  if (draftLines.value.length > 1) {
+    draftLines.value.splice(index, 1)
+  }
+}
+
+function onSelectProduct(line: DraftLine): void {
+  const found = products.value.find((p) => String(p.id) === line.productId)
+  if (!found) return
+  const cost = Number(found.cost ?? found.unit_cost ?? found.costo ?? 0)
+  if (Number.isFinite(cost) && cost > 0) {
+    line.unitCost = cost
+  }
+}
+
+async function submitPurchase(): Promise<void> {
+  createError.value = null
+  const validLines = draftLines.value.filter(
+    (l) => l.productId && Number(l.quantity) > 0 && Number(l.unitCost) >= 0
+  )
+
+  if (!selectedSupplierId.value) {
+    createError.value = 'Selecciona un proveedor.'
+    return
+  }
+  if (validLines.length === 0) {
+    createError.value = 'Agrega al menos un producto con cantidad válida.'
+    return
+  }
+
+  isSaving.value = true
   try {
-    const res = await apiClient.get('/purchases')
-    purchases.value = extractPurchases(res.data)
+    await apiClient.post('/purchases', {
+      supplier_id: selectedSupplierId.value,
+      items: validLines.map((l) => ({
+        product_id: l.productId,
+        quantity: Number(l.quantity),
+        unit_cost: Number(l.unitCost),
+      })),
+    })
+    successMessage.value = 'Compra registrada correctamente.'
+    closeCreateModal()
+    await loadAll()
   } catch (err) {
-    errorMessage.value = resolveError(err, 'No se pudieron cargar las compras.')
+    createError.value = resolveError(err, 'No se pudo registrar la compra.')
   } finally {
-    isLoading.value = false
+    isSaving.value = false
   }
 }
 
@@ -122,7 +241,7 @@ function closeDetail(): void {
 }
 
 onMounted(() => {
-  void fetchPurchases()
+  void loadAll()
 })
 </script>
 
@@ -131,13 +250,15 @@ onMounted(() => {
     <header class="view-header">
       <div>
         <h1>Compras</h1>
-        <p class="subtitle">Historial y detalle de órdenes de compra registradas.</p>
+        <p class="subtitle">Registro, historial y detalle de órdenes de compra.</p>
       </div>
-      <button type="button" class="btn" :disabled="isLoading" @click="fetchPurchases">
-        Actualizar
-      </button>
+      <div class="actions">
+        <button type="button" class="btn" :disabled="isLoading" @click="loadAll">Actualizar</button>
+        <button type="button" class="btn-primary" @click="openCreateModal">Nueva compra</button>
+      </div>
     </header>
 
+    <p v-if="successMessage" class="alert-ok">{{ successMessage }}</p>
     <p v-if="errorMessage" class="alert-error">{{ errorMessage }}</p>
 
     <div class="card">
@@ -153,24 +274,73 @@ onMounted(() => {
               <th>Fecha</th>
               <th>Total</th>
               <th>Estado</th>
-              <th>Acción</th>
+              <th>Acciones</th>
             </tr>
           </thead>
           <tbody>
             <tr v-for="p in purchases" :key="String(p.id)">
               <td>{{ p.id }}</td>
-              <td>{{ p.supplier_name || p.supplierName || '—' }}</td>
+              <td>{{ p.supplier_name || p.supplierName || '-' }}</td>
               <td>{{ formatDate(p.created_at || p.createdAt) }}</td>
               <td>{{ formatCurrency(p.total) }}</td>
               <td>{{ p.status || 'Registrada' }}</td>
               <td>
-                <button type="button" class="btn-sm" @click="openPurchaseDetail(p)">
-                  Ver detalle
-                </button>
+                <button type="button" class="btn-sm" @click="openPurchaseDetail(p)">Ver detalle</button>
               </td>
             </tr>
           </tbody>
         </table>
+      </div>
+    </div>
+
+    <div v-if="isCreateOpen" class="modal-backdrop" @click.self="closeCreateModal">
+      <div class="modal-card" role="dialog" aria-modal="true" aria-label="Nueva compra">
+        <div class="modal-header">
+          <h2>Nueva compra</h2>
+          <button type="button" class="close-btn" @click="closeCreateModal">×</button>
+        </div>
+
+        <p v-if="createError" class="alert-error">{{ createError }}</p>
+
+        <label class="field">
+          <span>Proveedor</span>
+          <select v-model="selectedSupplierId">
+            <option value="" disabled>Selecciona un proveedor</option>
+            <option v-for="s in suppliers" :key="String(s.id)" :value="String(s.id)">
+              {{ s.name || s.nombre || s.id }}
+            </option>
+          </select>
+        </label>
+
+        <div class="lines-box">
+          <div class="lines-head">
+            <strong>Productos</strong>
+            <button type="button" class="btn-sm" @click="addLine">+ Agregar línea</button>
+          </div>
+
+          <div v-for="(line, i) in draftLines" :key="i" class="line-row">
+            <select v-model="line.productId" @change="onSelectProduct(line)">
+              <option value="" disabled>Producto</option>
+              <option v-for="pr in products" :key="String(pr.id)" :value="String(pr.id)">
+                {{ pr.name || pr.nombre || pr.id }}
+              </option>
+            </select>
+            <input v-model.number="line.quantity" type="number" min="1" placeholder="Cant." />
+            <input v-model.number="line.unitCost" type="number" min="0" step="0.01" placeholder="Costo" />
+            <span class="line-sub">{{ formatCurrency(Number(line.quantity || 0) * Number(line.unitCost || 0)) }}</span>
+            <button type="button" class="btn-sm" @click="removeLine(i)">Quitar</button>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <strong>Total estimado: {{ formatCurrency(draftTotal) }}</strong>
+          <div class="actions">
+            <button type="button" class="btn" @click="closeCreateModal">Cancelar</button>
+            <button type="button" class="btn-primary" :disabled="isSaving" @click="submitPurchase">
+              {{ isSaving ? 'Guardando...' : 'Guardar compra' }}
+            </button>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -186,7 +356,7 @@ onMounted(() => {
 
         <template v-else-if="selectedPurchase">
           <div class="meta-grid">
-            <div><strong>Proveedor:</strong> {{ selectedPurchase.supplier_name || selectedPurchase.supplierName || '—' }}</div>
+            <div><strong>Proveedor:</strong> {{ selectedPurchase.supplier_name || selectedPurchase.supplierName || '-' }}</div>
             <div><strong>Fecha:</strong> {{ formatDate(selectedPurchase.created_at || selectedPurchase.createdAt) }}</div>
             <div><strong>Estado:</strong> {{ selectedPurchase.status || 'Registrada' }}</div>
             <div><strong>Total:</strong> {{ formatCurrency(selectedPurchase.total) }}</div>
@@ -233,117 +403,29 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.purchases-view {
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
-}
-
-.view-header {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: center;
-  gap: 0.75rem;
-}
-
-.subtitle,
-.muted {
-  color: var(--text-secondary);
-  font-size: 0.9rem;
-}
-
-.card {
-  background: var(--bg-surface);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
-  padding: 1rem;
-}
-
-.table-wrap {
-  overflow-x: auto;
-}
-
-.table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 0.9rem;
-}
-
-.table th,
-.table td {
-  padding: 0.65rem 0.75rem;
-  border-bottom: 1px solid var(--border-subtle);
-  text-align: left;
-}
-
-.btn,
-.btn-sm {
-  padding: 0.45rem 0.85rem;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
-  background: var(--bg-app);
-  color: var(--text-primary);
-  cursor: pointer;
-}
-
-.btn-sm {
-  padding: 0.3rem 0.65rem;
-  font-size: 0.82rem;
-}
-
-.alert-error {
-  padding: 0.65rem 0.9rem;
-  border-radius: var(--radius-sm);
-  background: #fee2e2;
-  color: #991b1b;
-}
-
-.modal-backdrop {
-  position: fixed;
-  inset: 0;
-  background: rgba(15, 23, 42, 0.45);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 1rem;
-  z-index: 60;
-}
-
-.modal-card {
-  width: 100%;
-  max-width: 640px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
-  padding: 1.25rem;
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
-}
-
-.modal-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.close-btn {
-  border: 0;
-  background: transparent;
-  font-size: 1.35rem;
-  cursor: pointer;
-}
-
-.meta-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: 0.5rem;
-  font-size: 0.9rem;
-}
-
-.modal-footer {
-  display: flex;
-  justify-content: flex-end;
-}
+.purchases-view { display: flex; flex-direction: column; gap: 1rem; }
+.view-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.75rem; }
+.actions { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+.subtitle, .muted { color: var(--text-secondary); font-size: 0.9rem; }
+.card { background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); padding: 1rem; }
+.table-wrap { overflow-x: auto; }
+.table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+.table th, .table td { padding: 0.65rem 0.75rem; border-bottom: 1px solid var(--border-subtle); text-align: left; }
+.btn, .btn-sm, .btn-primary { padding: 0.45rem 0.85rem; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--bg-app); color: var(--text-primary); cursor: pointer; }
+.btn-primary { background: var(--accent-primary, #0f172a); color: #fff; border-color: transparent; }
+.btn-sm { padding: 0.3rem 0.65rem; font-size: 0.82rem; }
+.alert-ok { padding: 0.65rem 0.9rem; border-radius: var(--radius-sm); background: #dcfce7; color: #166534; }
+.alert-error { padding: 0.65rem 0.9rem; border-radius: var(--radius-sm); background: #fee2e2; color: #991b1b; }
+.modal-backdrop { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.45); display: flex; align-items: center; justify-content: center; padding: 1rem; z-index: 60; }
+.modal-card { width: 100%; max-width: 720px; max-height: 90vh; overflow-y: auto; background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); padding: 1.25rem; display: flex; flex-direction: column; gap: 1rem; }
+.modal-header { display: flex; justify-content: space-between; align-items: center; }
+.close-btn { border: 0; background: transparent; font-size: 1.35rem; cursor: pointer; }
+.field { display: flex; flex-direction: column; gap: 0.35rem; }
+.field select, .line-row select, .line-row input { padding: 0.45rem 0.6rem; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--bg-app); color: var(--text-primary); }
+.lines-box { display: flex; flex-direction: column; gap: 0.5rem; }
+.lines-head { display: flex; justify-content: space-between; align-items: center; }
+.line-row { display: grid; grid-template-columns: 2fr 80px 110px 110px auto; gap: 0.45rem; align-items: center; }
+.line-sub { font-size: 0.85rem; text-align: right; }
+.meta-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0.5rem; font-size: 0.9rem; }
+.modal-footer { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.75rem; }
 </style>
