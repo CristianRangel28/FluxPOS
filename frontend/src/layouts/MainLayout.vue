@@ -26,6 +26,7 @@ async function handleLogout() {
             <RouterLink v-if="isAdmin" class="nav-link" to="/admin">Admin</RouterLink>
             <RouterLink class="nav-link" to="/dashboard">Dashboard</RouterLink>
             <RouterLink class="nav-link" to="/vender">Vender</RouterLink>
+            <RouterLink class="nav-link" to="/productos">Productos</RouterLink>
             <RouterLink class="nav-link" to="/inventario">Inventario</RouterLink>
             <RouterLink v-if="isAdmin" class="nav-link" to="/movimientos">Movimientos</RouterLink>
             <RouterLink class="nav-link" to="/clientes">Clientes</RouterLink>
