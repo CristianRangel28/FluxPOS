@@ -13,6 +13,7 @@ interface ProductItem {
   name?: string
   nombre?: string
   cost?: number | string
+  cost_price?: number | string
   unit_cost?: number | string
   costo?: number | string
 }
@@ -25,6 +26,10 @@ interface DraftLine {
 
 interface PurchaseSummary {
   id: number | string
+  purchase_number?: string
+  purchase_date?: string
+  purchaseDate?: string
+  user_name?: string
   supplier_name?: string
   supplierName?: string
   total?: number | string
@@ -177,7 +182,7 @@ function removeLine(index: number): void {
 function onSelectProduct(line: DraftLine): void {
   const found = products.value.find((p) => String(p.id) === line.productId)
   if (!found) return
-  const cost = Number(found.cost ?? found.unit_cost ?? found.costo ?? 0)
+  const cost = Number(found.cost_price ?? found.cost ?? found.unit_cost ?? found.costo ?? 0)
   if (Number.isFinite(cost) && cost > 0) {
     line.unitCost = cost
   }
@@ -281,7 +286,7 @@ onMounted(() => {
             <tr v-for="p in purchases" :key="String(p.id)">
               <td>{{ p.id }}</td>
               <td>{{ p.supplier_name || p.supplierName || '-' }}</td>
-              <td>{{ formatDate(p.created_at || p.createdAt) }}</td>
+              <td>{{ formatDate(p.purchase_date || p.purchaseDate || p.created_at || p.createdAt) }}</td>
               <td>{{ formatCurrency(p.total) }}</td>
               <td>{{ p.status || 'Registrada' }}</td>
               <td>
@@ -319,15 +324,21 @@ onMounted(() => {
           </div>
 
           <div v-for="(line, i) in draftLines" :key="i" class="line-row">
-            <select v-model="line.productId" @change="onSelectProduct(line)">
-              <option value="" disabled>Producto</option>
+            <select v-model="line.productId" aria-label="Producto de la compra" @change="onSelectProduct(line)">
+              <option value="" disabled>Selecciona un producto</option>
               <option v-for="pr in products" :key="String(pr.id)" :value="String(pr.id)">
                 {{ pr.name || pr.nombre || pr.id }}
               </option>
             </select>
-            <input v-model.number="line.quantity" type="number" min="1" placeholder="Cant." />
-            <input v-model.number="line.unitCost" type="number" min="0" step="0.01" placeholder="Costo" />
-            <span class="line-sub">{{ formatCurrency(Number(line.quantity || 0) * Number(line.unitCost || 0)) }}</span>
+            <label class="line-field">
+              <span>Cantidad</span>
+              <input v-model.number="line.quantity" type="number" min="1" step="1" placeholder="Unidades" />
+            </label>
+            <label class="line-field">
+              <span>Costo unitario (COP)</span>
+              <input v-model.number="line.unitCost" type="number" min="0" step="0.01" placeholder="Precio por unidad" />
+            </label>
+            <span class="line-sub"><span>Subtotal</span>{{ formatCurrency(Number(line.quantity || 0) * Number(line.unitCost || 0)) }}</span>
             <button type="button" class="btn-sm" @click="removeLine(i)">Quitar</button>
           </div>
         </div>
@@ -357,7 +368,7 @@ onMounted(() => {
         <template v-else-if="selectedPurchase">
           <div class="meta-grid">
             <div><strong>Proveedor:</strong> {{ selectedPurchase.supplier_name || selectedPurchase.supplierName || '-' }}</div>
-            <div><strong>Fecha:</strong> {{ formatDate(selectedPurchase.created_at || selectedPurchase.createdAt) }}</div>
+            <div><strong>Fecha:</strong> {{ formatDate(selectedPurchase.purchase_date || selectedPurchase.purchaseDate || selectedPurchase.created_at || selectedPurchase.createdAt) }}</div>
             <div><strong>Estado:</strong> {{ selectedPurchase.status || 'Registrada' }}</div>
             <div><strong>Total:</strong> {{ formatCurrency(selectedPurchase.total) }}</div>
           </div>
@@ -424,8 +435,12 @@ onMounted(() => {
 .field select, .line-row select, .line-row input { padding: 0.45rem 0.6rem; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--bg-app); color: var(--text-primary); }
 .lines-box { display: flex; flex-direction: column; gap: 0.5rem; }
 .lines-head { display: flex; justify-content: space-between; align-items: center; }
-.line-row { display: grid; grid-template-columns: 2fr 80px 110px 110px auto; gap: 0.45rem; align-items: center; }
-.line-sub { font-size: 0.85rem; text-align: right; }
+.line-row { display: grid; grid-template-columns: minmax(160px, 2fr) minmax(105px, .8fr) minmax(150px, 1.2fr) minmax(105px, .9fr) auto; gap: 0.55rem; align-items: end; }
+.line-field { display: flex; min-width: 0; flex-direction: column; gap: 0.2rem; color: var(--text-secondary); font-size: 0.76rem; font-weight: 600; }
+.line-field input { width: 100%; min-width: 0; }
+.line-sub { display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.85rem; text-align: right; white-space: nowrap; }
+.line-sub span { color: var(--text-secondary); font-size: 0.76rem; font-weight: 600; }
 .meta-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0.5rem; font-size: 0.9rem; }
 .modal-footer { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.75rem; }
+@media (max-width: 680px) { .line-row { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; } .line-row > select { grid-column: 1 / -1; } .line-sub { text-align: left; } }
 </style>
