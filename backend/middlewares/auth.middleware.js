@@ -12,20 +12,25 @@ const authenticate = async (req, res, next) => {
 
   const token = authHeader.split(' ')[1];
 
+  let decoded;
   try {
-    const decoded = jwt.verify(token, JWT_SECRET);
-
-    const result = await query('SELECT id, is_active FROM users WHERE id = $1', [decoded.sub]);
-
-    if (!result.success || result.rows.length === 0 || !result.rows[0].is_active) {
-      return res.status(401).json({ mensaje: 'Usuario o contraseña incorrectos' });
-    }
-
-    req.user = decoded;
-    next();
+    decoded = jwt.verify(token, JWT_SECRET);
   } catch (error) {
     return res.status(401).json({ mensaje: 'Token inválido o expirado' });
   }
+
+  const result = await query('SELECT id, is_active FROM users WHERE id = $1', [decoded.sub]);
+  if (!result.success) {
+    return res.status(result.unavailable ? 503 : 500).json({
+      mensaje: result.unavailable ? 'No se pudo conectar con la base de datos para validar la sesión' : 'No se pudo validar la sesión',
+    });
+  }
+  if (result.rows.length === 0 || !result.rows[0].is_active) {
+    return res.status(401).json({ mensaje: 'Usuario o contraseña incorrectos' });
+  }
+
+  req.user = decoded;
+  next();
 };
 
 const requireRole = (...rolesPermitidos) => {

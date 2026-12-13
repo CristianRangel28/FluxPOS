@@ -30,7 +30,7 @@ const crear = async (req, res) => {
     );
 
     if (!productoResult.success) {
-      return res.status(500).json({ 
+      return res.status(productoResult.unavailable ? 503 : 500).json({
         mensaje: 'Error al registrar producto', 
         detalle: productoResult.error 
       });
@@ -113,7 +113,7 @@ const listar = async (req, res) => {
     const result = await query(sql, params);
 
     if (!result.success) {
-      return res.status(500).json({ 
+      return res.status(result.unavailable ? 503 : 500).json({
         mensaje: 'Error al obtener productos', 
         detalle: result.error 
       });
@@ -137,7 +137,7 @@ const listar = async (req, res) => {
 const editar = async (req, res) => {
   try {
     const { id } = req.params;
-    const { name, category_id, description, cost_price, sale_price } = req.body;
+    const { name, category_id, description, cost_price, sale_price, is_active } = req.body;
 
     const campos = [];
     const valores = [];
@@ -148,6 +148,7 @@ const editar = async (req, res) => {
     if (description !== undefined) { campos.push(`description = $${contador++}`); valores.push(description); }
     if (cost_price !== undefined) { campos.push(`cost_price = $${contador++}`); valores.push(cost_price); }
     if (sale_price !== undefined) { campos.push(`sale_price = $${contador++}`); valores.push(sale_price); }
+    if (is_active !== undefined) { campos.push(`is_active = $${contador++}`); valores.push(Boolean(is_active)); }
 
     if (campos.length === 0) {
       return res.status(400).json({ mensaje: 'No se enviaron campos para actualizar' });
@@ -160,7 +161,7 @@ const editar = async (req, res) => {
     const result = await query(sql, valores);
 
     if (!result.success) {
-      return res.status(500).json({ 
+      return res.status(result.unavailable ? 503 : 500).json({
         mensaje: 'Error al actualizar producto', 
         detalle: result.error 
       });

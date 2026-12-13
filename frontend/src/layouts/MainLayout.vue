@@ -1,9 +1,33 @@
 <script setup lang="ts">
-import { RouterLink, RouterView, useRouter } from 'vue-router'
+import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
+import { computed } from 'vue'
 import { useAuth } from '../composables/useAuth'
 
 const router = useRouter()
-const { isAuthenticated, isAdmin, logout } = useAuth()
+const route = useRoute()
+const { isAuthenticated, isAdmin, user, logout } = useAuth()
+const isStandalone = computed(() =>
+  !isAuthenticated.value || route.path === '/sin-permiso' || route.path === '/change-password',
+)
+const adminLinks = [
+  { label: 'Panel', to: '/admin' },
+  { label: 'Ventas', to: '/ventas' },
+  { label: 'Compras', to: '/compras' },
+  { label: 'Productos', to: '/productos' },
+  { label: 'Categorías', to: '/categorias' },
+  { label: 'Inventario', to: '/inventario' },
+  { label: 'Movimientos', to: '/movimientos' },
+  { label: 'Clientes', to: '/clientes' },
+  { label: 'Proveedores', to: '/proveedores' },
+  { label: 'Usuarios', to: '/admin/usuarios' },
+]
+const sellerLinks = [
+  { label: 'Vender', to: '/vender' },
+  { label: 'Mis ventas', to: '/ventas' },
+  { label: 'Productos', to: '/productos' },
+  { label: 'Existencias', to: '/inventario' },
+  { label: 'Clientes', to: '/clientes' },
+]
 
 async function handleLogout() {
   logout()
@@ -12,158 +36,57 @@ async function handleLogout() {
 </script>
 
 <template>
-  <div class="layout-shell">
-    <header class="topbar">
-      <div class="topbar-inner">
-        <div class="brand-group">
-          <span class="brand-badge">POS</span>
-          <span class="brand-name">FluxPOS</span>
+  <div class="app-shell" :class="isAdmin ? 'admin-shell' : 'seller-shell'">
+    <template v-if="!isStandalone && isAdmin">
+      <aside class="admin-sidebar">
+        <RouterLink class="brand" to="/admin">FluxPOS</RouterLink>
+        <small class="role-label">Administración</small>
+        <RouterLink
+          v-for="link in adminLinks"
+          :key="link.to"
+          :to="link.to"
+          class="nav-item"
+          active-class="on"
+          :exact-active-class="link.to === '/admin' ? 'on' : 'on'"
+          :class="{ 'is-exact-link': route.path === link.to }"
+        >
+          {{ link.label }}
+        </RouterLink>
+        <div class="account-block">
+          {{ user?.name || user?.username }}<small>Administradora</small>
+          <button type="button" @click="handleLogout">Cerrar sesión</button>
         </div>
+      </aside>
+      <main class="page-main"><RouterView /></main>
+    </template>
 
-        <nav class="main-nav" aria-label="Navegación principal">
-          <RouterLink v-if="!isAuthenticated" class="nav-link" to="/login">Login</RouterLink>
-          <template v-else>
-            <RouterLink v-if="isAdmin" class="nav-link" to="/admin">Admin</RouterLink>
-            <RouterLink class="nav-link" to="/dashboard">Dashboard</RouterLink>
-            <RouterLink class="nav-link" to="/vender">Vender</RouterLink>`r`n            
-            <RouterLink class="nav-link" to="/ventas">Ventas</RouterLink>
-            <RouterLink class="nav-link" to="/productos">Productos</RouterLink>
-            <RouterLink class="nav-link" to="/inventario">Inventario</RouterLink>
-            <RouterLink v-if="isAdmin" class="nav-link" to="/movimientos">Movimientos</RouterLink>
-            <RouterLink class="nav-link" to="/clientes">Clientes</RouterLink>
-            <RouterLink v-if="isAdmin" class="nav-link" to="/proveedores">Proveedores</RouterLink>
-            <RouterLink v-if="isAdmin" class="nav-link" to="/compras">Compras</RouterLink>
-            <RouterLink v-if="isAdmin" class="nav-link" to="/admin/categorias">Categorías</RouterLink>
-            <RouterLink v-if="isAdmin" class="nav-link" to="/admin/usuarios">Usuarios</RouterLink>
-            <button type="button" class="nav-link logout-btn" @click="handleLogout">
-              Cerrar sesión
-            </button>
-          </template>
+    <template v-else-if="!isStandalone">
+      <header class="seller-header">
+        <RouterLink class="brand" to="/vender">FluxPOS</RouterLink>
+        <nav aria-label="Navegación principal">
+          <RouterLink
+            v-for="link in sellerLinks"
+            :key="link.to"
+            :to="link.to"
+            class="nav-item"
+            active-class="on"
+            :class="{ 'is-exact-link': route.path === link.to }"
+          >
+            {{ link.label }}
+          </RouterLink>
         </nav>
-      </div>
-    </header>
+        <div class="account-block">{{ user?.name || user?.username }} · Vendedor
+          <button type="button" @click="handleLogout">Salir</button>
+        </div>
+      </header>
+      <main class="page-main"><RouterView /></main>
+    </template>
 
-    <main class="main-container">
-      <RouterView />
-    </main>
-
-    <footer class="footer">
-      <div class="footer-inner">
-        <span>FluxPOS — Sistema de Punto de Venta</span>
-      </div>
-    </footer>
+    <main v-else class="public-main"><RouterView /></main>
   </div>
 </template>
 
 <style scoped>
-.layout-shell {
-  min-height: 100vh;
-  display: flex;
-  flex-direction: column;
-}
-
-.topbar {
-  background-color: var(--bg-surface);
-  border-bottom: 1px solid var(--border-subtle);
-  position: sticky;
-  top: 0;
-  z-index: 10;
-}
-
-.topbar-inner {
-  max-width: 1120px;
-  margin: 0 auto;
-  padding: 0.85rem 1.25rem;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem 1rem;
-}
-
-.brand-group {
-  display: flex;
-  align-items: center;
-  gap: 0.55rem;
-  flex-shrink: 0;
-}
-
-.brand-badge {
-  background-color: var(--accent-primary);
-  color: #ffffff;
-  font-size: 0.75rem;
-  font-weight: 700;
-  padding: 0.2rem 0.5rem;
-  border-radius: var(--radius-sm);
-  letter-spacing: 0.04em;
-}
-
-.brand-name {
-  font-size: 1.15rem;
-  font-weight: 700;
-  color: var(--text-primary);
-}
-
-.main-nav {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.4rem;
-}
-
-.nav-link {
-  padding: 0.45rem 0.85rem;
-  border-radius: var(--radius-sm);
-  font-size: 0.925rem;
-  font-weight: 500;
-  text-decoration: none;
-  color: var(--text-secondary);
-  background: transparent;
-  border: 0;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: background-color 0.15s ease, color 0.15s ease;
-}
-
-.nav-link:hover {
-  background-color: var(--bg-app);
-  color: var(--text-primary);
-}
-
-.nav-link.router-link-active {
-  background-color: #eff6ff;
-  color: var(--accent-primary);
-  font-weight: 600;
-}
-
-.logout-btn {
-  color: #b91c1c;
-  font-weight: 600;
-}
-
-.logout-btn:hover {
-  background-color: #fef2f2;
-  color: #991b1b;
-}
-
-.main-container {
-  flex: 1;
-  width: 100%;
-  max-width: 1120px;
-  margin: 0 auto;
-  padding: 1.75rem 1.25rem;
-}
-
-.footer {
-  border-top: 1px solid var(--border-subtle);
-  background-color: var(--bg-surface);
-  color: var(--text-secondary);
-  font-size: 0.85rem;
-}
-
-.footer-inner {
-  max-width: 1120px;
-  margin: 0 auto;
-  padding: 0.9rem 1.25rem;
-}
+.app-shell{--primary:#3a47b5;--primary-ink:#fff;--primary-soft:#e3e6f9;--side:#151a3b;min-height:100vh;background:#f2f4f8;color:#16203a;font:15px/1.5 'Public Sans',system-ui,sans-serif}.seller-shell{--primary:#0a7f6e;--primary-ink:#fff;--primary-soft:#d6f0eb;--side:#0a3f39}.admin-shell{display:grid;grid-template-columns:236px minmax(0,1fr)}.admin-sidebar{height:100vh;position:sticky;top:0;display:flex;flex-direction:column;gap:3px;padding:22px 12px;background:var(--side);color:#c4c9ec}.brand{display:block;padding:0 12px 4px;margin:0 0 2px;color:#fff;text-decoration:none;font-size:22px;font-weight:700;letter-spacing:-.02em}.role-label{padding:0 12px 18px;color:#aeb4df}.nav-item{display:block;padding:9px 12px;border-radius:8px;color:inherit;text-decoration:none}.nav-item:hover{background:#ffffff12}.nav-item.on{background:var(--primary);color:#fff;font-weight:600}.admin-sidebar .nav-item:not(.is-exact-link).on{background:transparent;color:inherit;font-weight:400}.admin-sidebar .nav-item:not(.is-exact-link):hover{background:#ffffff12}.account-block{margin-top:auto;padding:12px;border-top:1px solid #ffffff20;color:#fff;font-size:14px}.account-block small{display:block;color:#b9c0e7}.account-block button{display:block;margin:6px 0 0;padding:0;border:0;background:none;color:#a9b0ee;font:inherit;cursor:pointer}.seller-header{min-height:64px;display:flex;align-items:center;gap:6px;padding:0 24px;background:var(--side);color:#fff}.seller-header .brand{margin-right:14px;white-space:nowrap}.seller-header nav{display:flex;align-items:center;gap:4px;flex-wrap:wrap}.seller-header .nav-item{padding:10px 16px;color:#bfe3dd}.seller-header .nav-item.on{background:#fff;color:var(--side)}.seller-header .account-block{margin:0 0 0 auto;padding:0;border:0;color:#bfe3dd;white-space:nowrap}.seller-header .account-block button{display:inline;margin:0 0 0 12px;color:#fff}.page-main{width:100%;max-width:1400px;margin:0 auto;padding:28px 36px}.public-main{min-height:100vh}.seller-shell>.page-main{padding-top:24px}.admin-shell>.page-main{margin-left:0}.public-main :deep(.login){min-height:100vh}@media(max-width:900px){.admin-shell{display:block}.admin-sidebar{position:static;height:auto;flex-direction:row;flex-wrap:wrap;align-items:center;padding:12px}.role-label{padding:0 10px}.admin-sidebar .account-block{margin:0 0 0 auto;padding:4px 8px}.page-main{padding:20px}.seller-header{padding:8px 12px;height:auto;flex-wrap:wrap}.seller-header .account-block{margin-left:auto}}@media(max-width:600px){.page-main{padding:16px}.seller-header .account-block{width:100%;margin:0 8px 4px}.admin-sidebar .account-block{width:100%;margin:4px 0 0}}
+ .admin-shell{--accent-primary:#3a47b5;--accent-primary-hover:#2f3992}.seller-shell{--accent-primary:#0a7f6e;--accent-primary-hover:#08695b}
 </style>

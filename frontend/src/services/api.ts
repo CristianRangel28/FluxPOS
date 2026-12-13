@@ -42,7 +42,7 @@ export const clearAuthSession = (): void => {
 
 const apiClient = axios.create({
   baseURL: import.meta.env.VITE_API_URL || 'http://localhost:3000/api',
-  timeout: 5000,
+  timeout: 10000,
   headers: {
     'Content-Type': 'application/json',
   },
@@ -68,7 +68,7 @@ const buildUserMessage = (error: ApiError): string => {
     return 'No fue posible conectar con el servidor. Verifica tu conexión o que el backend esté activo.';
   }
 
-    const backendMsg = error.response.data?.message || error.response.data?.mensaje || error.response.data?.error;
+  const backendMsg = error.response.data?.message || error.response.data?.mensaje || error.response.data?.error;
   if (backendMsg && typeof backendMsg === 'string') {
     return backendMsg;
   }
@@ -81,11 +81,15 @@ const buildUserMessage = (error: ApiError): string => {
     case 403:
       return 'No tienes permisos para realizar esta acción.';
     case 404:
-      return 'El recurso solicitado no fue encontrado.';
+      return `El backend devolvió 404 para ${error.config?.method?.toUpperCase() || 'GET'} ${error.config?.url || 'la ruta solicitada'}. Verifica que el backend esté actualizado y que VITE_API_URL apunte a su dirección correcta.`;
     case 409:
       return 'Existe un conflicto con el estado actual del registro.';
     case 422:
       return 'Algunos campos no cumplen con el formato requerido.';
+    case 503:
+      return typeof error.response.data?.mensaje === 'string'
+        ? error.response.data.mensaje
+        : 'La base de datos o el servicio está temporalmente fuera de línea.';
     default:
       if (error.response.status >= 500) {
         return 'Ocurrió un error interno en el servidor. Inténtalo más tarde.';
@@ -103,7 +107,10 @@ apiClient.interceptors.response.use(
     if (!error.response) {
       console.error('[FluxPOS HTTP] Error de red o bloqueo CORS:', error.message);
     } else {
-      console.error(`[FluxPOS HTTP] Error ${error.response.status}:`, error.response.data);
+      console.error(
+        `[FluxPOS HTTP] ${error.config?.method?.toUpperCase() || 'GET'} ${error.config?.baseURL || ''}${error.config?.url || ''} → ${error.response.status}:`,
+        error.response.data,
+      );
     }
 
     if (error.response?.status === 401) {

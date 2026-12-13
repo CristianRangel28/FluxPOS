@@ -15,7 +15,7 @@ export interface AuthUser {
 interface LoginApiResponse {
   token?: string
   accessToken?: string
-  user?: Partial<AuthUser> & { role?: string }
+  user?: Partial<AuthUser> & { role?: string; must_change_password?: boolean }
   role?: string
   mustChangePassword?: boolean
   must_change_password?: boolean
@@ -148,6 +148,7 @@ export function useAuth() {
       const resolvedRole = normalizeRole(data.user?.role ?? data.role)
       const needsPasswordChange = Boolean(
         data.user?.mustChangePassword ??
+          data.user?.must_change_password ??
           data.mustChangePassword ??
           data.must_change_password ??
           false,
@@ -169,7 +170,7 @@ export function useAuth() {
         redirectTo: needsPasswordChange ? '/change-password' : getHomeRouteForRole(resolvedRole),
       }
     } catch (err: unknown) {
-      const axiosErr = err as { response?: { status?: number; data?: { message?: string } } }
+      const axiosErr = err as { response?: { status?: number; data?: { message?: string; mensaje?: string; error?: string } }; userMessage?: string }
 
       if (!axiosErr.response) {
         const msg =
@@ -180,14 +181,14 @@ export function useAuth() {
 
       if (axiosErr.response.status === 401 || axiosErr.response.status === 400) {
         const msg =
-          axiosErr.response.data?.message ||
+          axiosErr.response.data?.message || axiosErr.response.data?.mensaje ||
           'Usuario o contraseña incorrectos. Revísalos e inténtalo de nuevo.'
         authError.value = msg
         return { ok: false, mustChangePassword: false, redirectTo: '/login', message: msg }
       }
 
       const msg =
-        axiosErr.response.data?.message ||
+        axiosErr.response.data?.message || axiosErr.response.data?.mensaje || axiosErr.userMessage ||
         'Ocurrió un error al iniciar sesión. Intenta nuevamente.'
       authError.value = msg
       return { ok: false, mustChangePassword: false, redirectTo: '/login', message: msg }
@@ -203,8 +204,8 @@ export function useAuth() {
     authError.value = null
     loading.value = true
     try {
-      await apiClient.post('/auth/first-login-password', {
-        temporaryPassword,
+      await apiClient.post('/auth/change-password', {
+        currentPassword: temporaryPassword,
         newPassword,
       })
 
@@ -220,9 +221,9 @@ export function useAuth() {
         redirectTo: getHomeRouteForRole(role.value),
       }
     } catch (err: unknown) {
-      const axiosErr = err as { response?: { data?: { message?: string } } }
+      const axiosErr = err as { response?: { data?: { message?: string; mensaje?: string; error?: string } }; userMessage?: string }
       const msg =
-        axiosErr.response?.data?.message ||
+        axiosErr.response?.data?.message || axiosErr.response?.data?.mensaje || axiosErr.response?.data?.error || axiosErr.userMessage ||
         'No se pudo actualizar la contraseña. Revisa los datos e inténtalo de nuevo.'
       authError.value = msg
       return { ok: false, redirectTo: '/change-password', message: msg }

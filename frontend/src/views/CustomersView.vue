@@ -57,6 +57,11 @@ function extractList(payload: unknown): Customer[] {
       return inner as Customer[];
     }
   }
+  if (payload && typeof payload === 'object') {
+    const obj = payload as { customers?: unknown; clientes?: unknown }
+    if (Array.isArray(obj.customers)) return obj.customers as Customer[]
+    if (Array.isArray(obj.clientes)) return obj.clientes as Customer[]
+  }
   return [];
 }
 
@@ -86,8 +91,8 @@ async function fetchCustomers(): Promise<void> {
     const response = await apiClient.get(ENDPOINT);
     customers.value = extractList(response.data);
   } catch (err) {
-    errorMessage.value =
-      err instanceof Error ? err.message : 'No se pudieron cargar los clientes.';
+    const apiError = err as { userMessage?: string }
+    errorMessage.value = apiError.userMessage || 'No se pudieron cargar los clientes.'
   } finally {
     isLoading.value = false;
   }
@@ -117,8 +122,8 @@ async function handleCreate(): Promise<void> {
     closeModal();
     await fetchCustomers();
   } catch (err) {
-    errorMessage.value =
-      err instanceof Error ? err.message : 'Error al registrar el cliente.';
+    const apiError = err as { userMessage?: string }
+    errorMessage.value = apiError.userMessage || 'Error al registrar el cliente.'
   } finally {
     isSubmitting.value = false;
   }

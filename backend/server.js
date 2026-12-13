@@ -5,7 +5,7 @@ const apiRoutes = require('./routes');
 const authRoutes = require('./routes/auth.routes');
 
 const app = express();
-const PORT = process.env.PORT || 3000;
+const PORT = process.env.PORT || 3001;
 
 // Orígenes permitidos: locales en desarrollo + frontend desplegado (CORS_ORIGIN)
 const allowedOrigins = [
